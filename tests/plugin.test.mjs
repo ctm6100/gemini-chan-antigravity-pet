@@ -50,7 +50,7 @@ test('plugin metadata and sidecar entry point match the native schemas', () => {
   assert.equal(plugin.$schema, 'https://antigravity.google/schemas/v1/plugin.json');
   assert.equal(plugin.name, 'gemini-chan');
   assert.equal(plugin.displayName, 'Gemini-chan');
-  assert.equal(plugin.version, '1.2.4');
+  assert.equal(plugin.version, '1.2.6');
   assert.match(plugin.description, /English \/ 简体中文 \/ 繁體中文 \/ 日本語/);
   assert.equal(read('package.json').version, plugin.version);
   assert.equal(read('desktop/package.json').version, plugin.version);
@@ -1074,7 +1074,7 @@ test('sidecar publishes all 37 WebMs by action ID with their original PNG fallba
   }
 });
 
-test('sidecar video resolver rejects traversal, directories and symlinks outside the video root', t => {
+test('sidecar video resolver rejects traversal, directories and symlinks outside the video root', async t => {
   const { runtime } = bridge(t);
   const videos = join(runtime, 'videos');
   mkdirSync(videos);
@@ -1088,11 +1088,19 @@ test('sidecar video resolver rejects traversal, directories and symlinks outside
     '%2e%2e%2fidle.webm', 'directory.webm', 'idle.webm\n', null]) {
     assert.equal(resolveVideo(videos, file), undefined, String(file));
   }
-  const external = join(runtime, 'idle.webm');
-  writeFileSync(external, '');
-  symlinkSync(external, join(videos, 'idle.webm'));
-  assert.equal(resolveVideo(videos, 'idle.webm'), undefined);
-  assert.equal(resolve(action).video, undefined);
+  await t.test('rejects a file symlink outside the video root', t => {
+    const external = join(runtime, 'idle.webm');
+    writeFileSync(external, '');
+    try {
+      symlinkSync(external, join(videos, 'idle.webm'));
+    } catch (error) {
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES'].includes(error.code)) throw error;
+      t.skip('Windows did not allow creating a file symlink');
+      return;
+    }
+    assert.equal(resolveVideo(videos, 'idle.webm'), undefined);
+    assert.equal(resolve(action).video, undefined);
+  });
 });
 
 function bridge(t) {
@@ -1206,7 +1214,7 @@ test('desktop character loader accepts legacy PNG frames and WebP or PNG sprite 
   copyFileSync(join(root, 'assets/states/idle_01.png'), join(framesDir, 'idle_01.png'));
   writeFileSync(join(framesDir, 'idle_sheet.webp'),
     Buffer.from('UklGRjAAAABXRUJQVlA4TCQAAAAvA8AAAB8gEEjaH3qN+RcQFPk/2vwHXyRAIECYNGnSRkT/Ywk=', 'base64'));
-  const pack = { ...characterPack, framesDir, actionsPath, customQuotesPath: undefined };
+  const pack = { ...characterPack, framesDir, actionsPath, customQuotesPath: undefined, skin: 'default' };
   const idle = { id: 'idle', frames: ['idle_01.png'], frameMs: 450 };
   const sheet = { file: 'idle_sheet.webp', frameWidth: 2, frameHeight: 2, frames: 4, columns: 2, fps: 12 };
   const load = (spriteSheet, legacy = idle) => {
@@ -1229,7 +1237,7 @@ test('desktop character loader accepts legacy PNG frames and WebP or PNG sprite 
   assert.throws(() => load(sheet, { ...idle, frames: ['../idle_01.png'] }), /Invalid character frame/);
 });
 
-test('desktop discovers WebM assets, keeps PNG fallback and validates configured paths', t => {
+test('desktop discovers WebM assets, keeps PNG fallback and validates configured paths', async t => {
   const { runtime } = bridge(t);
   const framesDir = join(runtime, 'frames');
   const videosDir = join(runtime, 'videos');
@@ -1260,11 +1268,19 @@ test('desktop discovers WebM assets, keeps PNG fallback and validates configured
   for (const video of ['../idle.webm', '..\\idle.webm', '/idle.webm', 'idle.mp4', null]) {
     assert.throws(() => load({ ...idle, video }), /Invalid character video/);
   }
-  const external = join(runtime, 'external.webm');
-  writeFileSync(external, '');
-  symlinkSync(external, join(videosDir, 'escape.webm'));
-  assert.throws(() => load({ ...idle, video: 'escape.webm' }), /Invalid character video/);
-  assert.throws(() => load({ ...idle, id: 'escape' }), /Invalid character video/);
+  await t.test('rejects a file symlink outside the video root', t => {
+    const external = join(runtime, 'external.webm');
+    writeFileSync(external, '');
+    try {
+      symlinkSync(external, join(videosDir, 'escape.webm'));
+    } catch (error) {
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES'].includes(error.code)) throw error;
+      t.skip('Windows did not allow creating a file symlink');
+      return;
+    }
+    assert.throws(() => load({ ...idle, video: 'escape.webm' }), /Invalid character video/);
+    assert.throws(() => load({ ...idle, id: 'escape' }), /Invalid character video/);
+  });
 });
 
 test('desktop log truncates at 512 KiB and retains the new entry', t => {
@@ -1561,6 +1577,7 @@ test('installer copies plugin and desktop sources without Electron dependencies'
   assert.ok(existsSync(join(installed, 'desktop/main.mjs')));
   assert.ok(existsSync(join(installed, 'scripts/context-engine.mjs')));
   assert.ok(existsSync(join(installed, 'scripts/context-display.mjs')));
+  assert.deepEqual(readFileSync(join(installed, 'README.vi.md')), readFileSync(join(root, 'README.vi.md')));
   for (const file of ['gemini-chan-preview.gif', 'states-showcase.png']) {
     const relative = join('docs', 'images', file);
     assert.deepEqual(readFileSync(join(installed, relative)), readFileSync(join(root, relative)));
@@ -2091,6 +2108,11 @@ test('quota executable lookup uses target-platform path syntax on any test host'
     assert.equal(resolveAgyExecutable({ env, home: 'C:/Users/demo', platform: 'win32' }), installed);
     assert.deepEqual(candidates.splice(0), ['C:\\Local App Data\\agy\\bin\\agy.exe',
       'C:\\Users\\demo\\AppData\\Local\\agy\\bin\\agy.exe', 'D:\\Tools\\agy.exe', installed]);
+    installed = 'C:\\Users\\demo\\.gemini\\bin\\agy.exe';
+    assert.equal(resolveAgyExecutable({ env, home: 'C:/Users/demo', platform: 'win32' }), installed);
+    assert.deepEqual(candidates.splice(0), ['C:\\Local App Data\\agy\\bin\\agy.exe',
+      'C:\\Users\\demo\\AppData\\Local\\agy\\bin\\agy.exe', 'D:\\Tools\\agy.exe',
+      '\\\\server\\share\\bin\\agy.exe', installed]);
     installed = '/opt/bin/agy';
     for (const platform of ['darwin', 'linux']) {
       assert.equal(resolveAgyExecutable({ env: { PATH: 'relative:/opt/bin' }, home: '/home/demo', platform }), installed);
@@ -2165,19 +2187,43 @@ test('agy prefers the official install, rejects relative candidates, and receive
   if (!windows) delete allowed.SystemRoot;
   const env = {
     ...allowed, PATH: path, ANTIGRAVITY_CSRF_TOKEN: 'test-token', ANTIGRAVITY_LS_ADDRESS: 'test-host',
-    OPENAI_API_KEY: 'test-key', NODE_OPTIONS: 'test-options'
+    OPENAI_API_KEY: 'test-key', NODE_OPTIONS: 'test-options',
+    AGY_CLI_DISABLE_AUTO_UPDATE: 'false', agy_cli_disable_auto_update: 'false'
   };
   let calls = 0;
   const runFile = async (command, args, options) => {
     calls++;
     assert.equal(command, official);
     assert.deepEqual(args, ['usage', '--json']);
-    assert.deepEqual(options.env, { ...allowed, PATH: [customDir, officialDir].join(separator) });
+    assert.deepEqual(options.env, {
+      ...allowed,
+      PATH: [customDir, officialDir].join(separator),
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true'
+    });
     return { stdout: JSON.stringify(usagePayload({ buckets: [usageBucket('gemini-5h', 0.75)] })) };
   };
   assert.equal((await fetchAgyQuota({ env, home: runtime, runFile })).available, true);
   assert.deepEqual(await fetchAgyQuota({ executable: name, env, runFile }), emptyQuota);
   assert.equal(calls, 1);
+
+  const fallbackEnvs = [];
+  const fallbackRun = async (_command, args, options) => {
+    fallbackEnvs.push({ args, env: options.env });
+    if (args[0] === 'usage') throw Object.assign(new Error('Unknown subcommand: usage'), { code: 2 });
+    return { stdout: JSON.stringify(usagePayload({ buckets: [usageBucket('gemini-5h', 0.5)] })) };
+  };
+  const winQuota = await fetchAgyQuota({
+    platform: 'win32',
+    executable: 'C:/Program Files/agy/agy.exe',
+    env: { Path: 'D:/Tools', AGY_CLI_DISABLE_AUTO_UPDATE: 'false', agy_cli_disable_auto_update: 'false' },
+    runFile: fallbackRun
+  });
+  assert.equal(winQuota.available, true);
+  assert.equal(fallbackEnvs.length, 2);
+  for (const call of fallbackEnvs) {
+    assert.equal(call.env.AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
+    assert.equal(Object.keys(call.env).filter(k => k.toUpperCase() === 'AGY_CLI_DISABLE_AUTO_UPDATE').length, 1);
+  }
 });
 
 test('GUI quota lookup tries fixed POSIX fallbacks after absolute PATH entries', { skip: process.platform === 'win32' }, () => {
@@ -2311,12 +2357,34 @@ test('Context uses the latest model turn, ignores torn lines and formats all thr
   const gemini = parseContext(planner(151_800, { model: 'gemini-4-neon-medium', context_limit: 1_000_000 }));
   assert.equal(gemini.contextLimit, 1_000_000);
   assert.equal(gemini.text, '152k');
-  assert.deepEqual(gemini.details, ['151.8k / 1M (15.2%)', 'gemini-4-neon-medium']);
+  assert.equal(gemini.model, 'gemini-4-neon-medium');
+  assert.equal(gemini.modelLabel, 'Gemini 4 Neon');
+  assert.deepEqual(gemini.details, ['151.8k / 1M (15.2%)', 'Gemini 4 Neon']);
   assert.equal(gemini.tone, 'warm');
   assert.equal(parseContext(planner(301_000, { model: 'gemini-4-neon-medium' })).tone, 'high');
   assert.equal(parseContext(planner(71_000, { context_limit: 100_000 })).tone, 'high');
   assert.equal(parseContext(planner(40_000, { context_limit: 100_000 })).tone, 'warm');
   assert.equal(parseContext('null\n{}\n'), null);
+});
+
+test('Context hides thinking levels and keeps model names and variants', () => {
+  for (const [model, label] of [
+    ['Claude Sonnet 5.5 (High)', 'Claude Sonnet 5.5'],
+    ['claude-opus-5-5-max', 'Claude Opus 5.5'],
+    ['gemini-3.5-flash-extra-low', 'Gemini 3.5 Flash'],
+    ['gemini-3.8-flash-tiered', 'Gemini 3.8 Flash'],
+    ['gemini-4-hydrogen-xlow', 'Gemini 4 Hydrogen'],
+    ['gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen'],
+    ['gpt-oss-120b-medium', 'Gpt Oss 120b'],
+    ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash Lite'],
+    ['gemini-2.5-flash-thinking', 'Gemini 2.5 Flash Thinking'],
+    ['gemini-3-flash-preview', 'Gemini 3 Flash Preview'],
+    ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'],
+  ]) {
+    const context = parseContext(planner(1000, { model }));
+    assert.equal(context.modelLabel, label, model);
+    assert.equal(context.details[1], label, model);
+  }
 });
 
 test('Context reader selects by mtime and reuses the parsed snapshot until mtime or size changes', t => {
@@ -2436,6 +2504,7 @@ test('Context reads SQLite model and actual window, then falls back through a tr
   writeFileSync(join(appData, 'antigravity_state.pbtxt'), 'last_selected_agent_model: MODEL_PLACEHOLDER_M525');
   const fromState = engine.read(target);
   assert.equal(fromState.model, 'gemini-4-hydrogen-high');
+  assert.equal(fromState.modelLabel, 'Gemini 4 Hydrogen');
   assert.equal(fromState.contextLimit, 256_000);
   if (!Database) return;
 
@@ -2460,6 +2529,7 @@ test('Context reads SQLite model and actual window, then falls back through a tr
     db.exec('ROLLBACK');
     const fromDb = engine.read(target);
     assert.equal(fromDb.model, 'gemini-4-carbon-high');
+    assert.equal(fromDb.modelLabel, 'Gemini 4 Carbon');
     assert.equal(fromDb.contextLimit, 1_000_000);
   } finally {
     db.close();
@@ -2482,7 +2552,8 @@ test('Context maps Gemini 4 Neon and refreshes plugin skill counts after ten sec
   skill(plugins, 'shared');
   skill(plugins, 'one');
   skill(join(appData, 'builtin', 'skills'), 'built-in');
-  writeFileSync(join(appData, 'antigravity_state.pbtxt'), 'last_selected_agent_model: MODEL_PLACEHOLDER_M537');
+  const statePath = join(appData, 'antigravity_state.pbtxt');
+  writeFileSync(statePath, 'last_selected_agent_model: MODEL_PLACEHOLDER_M537');
   writeFileSync(join(logs, 'transcript_full.jsonl'),
     JSON.stringify({ type: 'USER_INPUT', step_index: 0, content: 'Hello' }) + '\n');
 
@@ -2491,7 +2562,7 @@ test('Context maps Gemini 4 Neon and refreshes plugin skill counts after ten sec
   const target = engine.select('neon', appData);
   const first = engine.read(target);
   assert.equal(first.model, 'gemini-4-neon-high');
-  assert.equal(first.modelLabel, 'Gemini 4 Neon High');
+  assert.equal(first.modelLabel, 'Gemini 4 Neon');
   assert.equal(first.skillsCount, 3);
   skill(plugins, 'two');
   now += 9999;
@@ -2501,6 +2572,12 @@ test('Context maps Gemini 4 Neon and refreshes plugin skill counts after ten sec
   assert.equal(next.skillsCount, 4);
   assert.notEqual(next.etag, first.etag);
   assert.equal(next.usedTokens, first.usedTokens);
+
+  writeFileSync(statePath, 'last_selected_agent_model: MODEL_PLACEHOLDER_M533');
+  utimesSync(statePath, 1, 1);
+  const afterSwitch = engine.read(target);
+  assert.equal(afterSwitch.model, 'gemini-4-neon-medium');
+  assert.equal(afterSwitch.modelLabel, first.modelLabel);
 });
 
 test('context header maps all model families to their icon and color outline and serves every icon route', t => {

@@ -7,7 +7,8 @@ import { desktopLauncherPath, desktopRuntimeDir, readRegularText, writeAtomic, w
 const source = fileURLToPath(new URL('..', import.meta.url));
 const destination = join(homedir(), '.gemini', 'config', 'plugins', 'gemini-chan');
 const packageFiles = [
-  'plugin.json', 'hooks.json', 'package.json', 'LICENSE', 'README.md', 'scripts', 'sidecars', 'desktop', 'assets', 'tests',
+  'plugin.json', 'hooks.json', 'package.json', 'LICENSE', 'README.md', 'README.vi.md',
+  'scripts', 'sidecars', 'desktop', 'assets', 'tests',
   'docs/images/gemini-chan-preview.gif', 'docs/images/states-showcase.png'
 ];
 const excluded = new Set(['.git', '.DS_Store', '.runtime', 'node_modules']);

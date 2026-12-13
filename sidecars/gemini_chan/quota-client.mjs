@@ -73,7 +73,8 @@ export function resolveAgyExecutable({
     ].filter(Boolean)
     : isAbsolutePath(home, platform) ? [join(home, '.local', 'bin')] : [];
   const fallbacks = platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin']
-    : platform === 'linux' ? ['/usr/local/bin'] : [];
+    : platform === 'linux' ? ['/usr/local/bin']
+      : windows && isAbsolutePath(home, platform) ? [join(home, '.gemini', 'bin')] : [];
   for (const directory of new Set([...defaults, ...pathDirs, ...fallbacks])) {
     const candidate = join(directory, name);
     try {
@@ -99,6 +100,7 @@ export async function fetchAgyQuota({
   const commandDir = dirname(command);
   if (isAbsolutePath(commandDir, platform) && !pathDirs.includes(commandDir)) pathDirs.push(commandDir);
   childEnv.PATH = pathDirs.join(separator);
+  childEnv.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
   try {
     const { stdout } = await runFile(command, ['usage', '--json'], {
       env: childEnv, timeout: timeoutMs ?? 15_000, maxBuffer: 256 * 1024, windowsHide: true

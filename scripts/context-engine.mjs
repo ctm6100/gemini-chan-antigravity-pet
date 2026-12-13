@@ -116,7 +116,8 @@ function modelLabel(model) {
   if (!model) return 'Default model';
   if (model === 'gemini-pro-orchestrator') return 'Orchestrator (Carbon)';
   if (model === 'gemini-pro-orchestrator-argon') return 'Orchestrator (Argon)';
-  return model.replace(/^(claude-\w+-\d+)-(\d+)/, '$1.$2').split('-')
+  return model.replace(/-(?:minimal|(?:extra-|x)?(?:low|high)|medium|max|tiered|none)$/, '')
+    .replace(/^(claude-\w+-\d+)-(\d+)/, '$1.$2').split('-')
     .map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
 }
 
@@ -188,6 +189,7 @@ const modelIds = {
   1526: 'gemini-4-hydrogen-medium',
   1527: 'gemini-4-hydrogen-low',
   1528: 'gemini-4-hydrogen-xhigh',
+  1533: 'gemini-4-neon-medium',
   1537: 'gemini-4-neon-high',
   1667: 'gemini-pro-orchestrator',
   1669: 'gemini-flash-worker-agy',
@@ -407,6 +409,7 @@ function summarize(steps, { id = null, known = true, database = {}, selected = '
   const cacheReadTokens = pendingCheckpoint === undefined ? tokens(latest?.cache_read_tokens) : 0;
   const cacheHitRate = latest && pendingCheckpoint === undefined ? ratio(cacheReadTokens, prompt(latest)) : 0;
   const model = database.model || selected || modelSlug(latest?.model);
+  const label = modelLabel(model);
   const ledgerLimit = tokens(latest?.context_limit) || tokens(latest?.context_window) ||
     tokens(latest?.max_context_tokens);
   const contextLimit = database.limit || ledgerLimit ||
@@ -417,7 +420,7 @@ function summarize(steps, { id = null, known = true, database = {}, selected = '
     : usedTokens >= 150_000 || usedPct >= 40 ? 'warm' : 'cool';
   const usage = `${compactTokens(usedTokens, true)} / ${compactTokens(contextLimit, true)} (${usedPct.toFixed(1)}%)`;
   const details = known ? [usage] : [];
-  if (model) details.push(model);
+  if (model) details.push(label);
   if (latest && pendingCheckpoint === undefined && Number.isSafeInteger(latest.cache_read_tokens) &&
       latest.cache_read_tokens >= 0) {
     details.push(`Input ${compactTokens(prompt(latest), true)} · ${Math.round(cacheHitRate)}% cached`);
@@ -428,7 +431,7 @@ function summarize(steps, { id = null, known = true, database = {}, selected = '
     usedTokens, contextLimit, limitTokens: contextLimit, percent: usedPct, usedPct,
     tone, text: known ? compactTokens(usedTokens) : '—', details,
     tooltip: known ? `Context: ${usage}` : 'Context: unavailable',
-    model, modelLabel: modelLabel(model), freeTokens: Math.max(0, contextLimit - usedTokens),
+    model, modelLabel: label, freeTokens: Math.max(0, contextLimit - usedTokens),
     cacheHitRate, cacheReadTokens, sessionCacheRate: ratio(sessionCache, sessionInput),
     compactionCount, compactionSavedTokens,
     buckets: Object.fromEntries(bucketNames.map(name => [name, { tokens: totals[name], pct: ratio(totals[name], usedTokens) }])),
