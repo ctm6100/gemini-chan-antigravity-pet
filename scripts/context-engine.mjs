@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { transcriptFiles, mergeSteps } from './transcripts.mjs';
+import { summarizeApiValue } from './api-value.mjs';
 
 const fallbackLimit = 512_000;
 const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 128 && !/[^\w-]/.test(id);
@@ -20,13 +22,28 @@ function entries(path) {
 }
 
 export function findHostAppDataDir(dataDir = process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR) {
-  if (!dataDir) return;
+  if (typeof dataDir !== 'string' || !dataDir) return;
   for (let path = resolve(dataDir); ; path = dirname(path)) {
     if (stat(join(path, 'brain'))?.isDirectory()) return path;
-    // The host can start a sidecar before it creates its first brain folder.
-    if (basename(path) === 'sidecar_data') return dirname(path);
+    // The host can start a sidecar or hook before it creates its first brain folder.
+    if (basename(path) === 'sidecar_data' || basename(path) === 'brain') return dirname(path);
     if (path === dirname(path)) return;
   }
+}
+
+export function resolveHookAppDataDir(payload, env = process.env) {
+  for (const candidate of [payload?.transcriptPath, payload?.artifactDirectoryPath]) {
+    const found = typeof candidate === 'string' && isAbsolute(candidate) && findHostAppDataDir(candidate);
+    if (found) return found;
+  }
+  const id = payload?.conversationId ?? payload?.conversation_id;
+  if (env?.ANTIGRAVITY_CONVERSATION_ID && id && env.ANTIGRAVITY_CONVERSATION_ID !== id) return null;
+  for (const candidate of [env?.ANTIGRAVITY_APP_DATA_DIR, env?.ANTIGRAVITY_EXECUTABLE_DATA_DIR]) {
+    const found = typeof candidate === 'string' && isAbsolute(candidate) && findHostAppDataDir(candidate);
+    if (found) return found;
+  }
+  return typeof env?.ANTIGRAVITY_APP_DATA_DIR === 'string' && isAbsolute(env.ANTIGRAVITY_APP_DATA_DIR)
+    ? resolve(env.ANTIGRAVITY_APP_DATA_DIR) : null;
 }
 
 export function findAppDataDirs({ dataDir = process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR, home = homedir() } = {}) {
@@ -70,42 +87,7 @@ function fingerprint(info) {
   return info ? `${info.mtimeMs}:${info.size}` : '';
 }
 
-function transcriptFiles(brain, id) {
-  const logs = join(brain, id, '.system_generated', 'logs');
-  return ['transcript_full.jsonl', 'transcript.jsonl'].map(name => {
-    const path = join(logs, name);
-    const info = stat(path);
-    return info?.isFile() ? { path, info } : null;
-  });
-}
-
-function stepKey(step) {
-  if (Number.isSafeInteger(step.step_index)) return `index:${step.step_index}`;
-  return `row:${step.type}:${step.created_at ?? ''}:${JSON.stringify(step)}`;
-}
-
-function mergeSteps(full, compact, compactIsOlder) {
-  if (!full.length) return compact;
-  if (!compact.length) return full;
-
-  const positions = new Map(full.map((step, index) => [stepKey(step), index]));
-  let anchor = compact.length - 1;
-  while (anchor >= 0 && !positions.has(stepKey(compact[anchor]))) anchor--;
-  const last = full.at(-1);
-  const tail = compact.slice(anchor + 1).filter(step => {
-    if (Number.isSafeInteger(last.step_index) && Number.isSafeInteger(step.step_index)) {
-      return step.step_index > last.step_index;
-    }
-    if (last.created_at && step.created_at) return step.created_at > last.created_at;
-    return !compactIsOlder;
-  });
-  if (anchor >= 0 && positions.get(stepKey(compact[anchor])) === full.length - 1 && !compactIsOlder) {
-    return [...full.slice(0, -1), { ...last, ...compact[anchor] }, ...tail];
-  }
-  return tail.length ? [...full, ...tail] : full;
-}
-
-function modelSlug(raw) {
+export function modelSlug(raw) {
   return typeof raw === 'string' ? raw.trim().toLowerCase()
     .replace(/\s*\(([^)]*)\)$/, '-$1').replace(/\s+/g, '-')
     .replace(/^claude-(\d+(?:\.\d+)?)-(sonnet|opus|haiku)/, 'claude-$2-$1')
@@ -408,7 +390,7 @@ function summarize(steps, { id = null, known = true, database = {}, selected = '
 
   const cacheReadTokens = pendingCheckpoint === undefined ? tokens(latest?.cache_read_tokens) : 0;
   const cacheHitRate = latest && pendingCheckpoint === undefined ? ratio(cacheReadTokens, prompt(latest)) : 0;
-  const model = database.model || selected || modelSlug(latest?.model);
+  const model = database.model || modelSlug(latest?.model) || selected;
   const label = modelLabel(model);
   const ledgerLimit = tokens(latest?.context_limit) || tokens(latest?.context_window) ||
     tokens(latest?.max_context_tokens);
@@ -434,6 +416,11 @@ function summarize(steps, { id = null, known = true, database = {}, selected = '
     model, modelLabel: label, freeTokens: Math.max(0, contextLimit - usedTokens),
     cacheHitRate, cacheReadTokens, sessionCacheRate: ratio(sessionCache, sessionInput),
     compactionCount, compactionSavedTokens,
+    apiValue: summarizeApiValue(steps, modelSlug),
+    apiByProvider: {
+      gemini: summarizeApiValue(steps, modelSlug, 'gemini'),
+      claude: summarizeApiValue(steps, modelSlug, 'claude')
+    },
     buckets: Object.fromEntries(bucketNames.map(name => [name, { tokens: totals[name], pct: ratio(totals[name], usedTokens) }])),
     topTools: [...toolTokens].filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1])
       .slice(0, 5).map(([name, count]) => ({ name, tokens: count })),

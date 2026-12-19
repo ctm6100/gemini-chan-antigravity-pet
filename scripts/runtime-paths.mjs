@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, normalize, parse, sep } from 'node
 import { languages, normalizeLanguage } from '../sidecars/gemini_chan/i18n.mjs';
 import { isQuotaSelection } from '../sidecars/gemini_chan/quota.mjs';
 import { isWeeklyQuotaSegmentMode, normalizeWeeklyQuotaDays, normalizeWeeklyQuotaSegmentMode, normalizeWeeklyQuotaSegments } from '../sidecars/gemini_chan/quota-format.mjs';
+import { isCharacterId, isCharacterMode, resolveCharacter } from './character-selection.mjs';
 import { leasedWork } from './pose-scheduler.mjs';
 import { desktopAnchorPoint } from '../desktop/layout.mjs';
 
@@ -36,6 +37,8 @@ export const quotaRefreshPath = join(runtime, 'quota-refresh.json');
 export const desktopLauncherPath = join(runtime, 'desktop-launcher.json');
 export const desktopPidPath = join(runtime, 'desktop-pet.pid');
 export const desktopQuitPath = join(runtime, 'desktop-pet-quit.json');
+export const desktopAutoStartPath = join(runtime, 'desktop-autostart.json');
+export const desktopHostPath = join(runtime, 'desktop-host.json');
 export const desktopRuntimeDir = join(runtime, 'desktop-runtime');
 
 export function readJson(path) {
@@ -60,6 +63,26 @@ function activeSessions(stored, now) {
 export function countRunningHookSessions(stored, now = Date.now()) {
   return activeSessions(stored, now).filter(([, state]) =>
     state.updatedAt <= now && leasedWork(state, now)).length;
+}
+
+// Both members must be active root conversations, with a known model and a real turn lease.
+export function readParallelDuet(conversationId, now = Date.now(), path = hookStatePath) {
+  const families = { gemini: [], claude: [] };
+  for (const [id, state] of activeSessions(readJson(path), now)) {
+    if (!id || state.conversationId !== id || state.mainConversation !== true || state.updatedAt > now ||
+        typeof state.turnId !== 'string' || !state.turnId || !leasedWork(state, now)) continue;
+    const { id: family, reason } = resolveCharacter({}, { status: 'value', slug: state.modelSlug, source: 'hook' });
+    if (reason === 'hook') families[family].push([id, state.turnId, state.appDataDir]);
+  }
+  const pairs = [];
+  for (const [geminiId, geminiTurn, geminiHost] of families.gemini) {
+    for (const [claudeId, claudeTurn, claudeHost] of families.claude) {
+      if (geminiHost && claudeHost && geminiHost !== claudeHost) continue;
+      pairs.push([JSON.stringify([geminiId, geminiTurn, claudeId, claudeTurn]),
+        conversationId === geminiId || conversationId === claudeId]);
+    }
+  }
+  return pairs.length ? JSON.stringify(pairs.sort(([a], [b]) => a.localeCompare(b))) : undefined;
 }
 
 export function readHookState(path = hookStatePath, activePath, now = Date.now(), requestedId) {
@@ -115,20 +138,26 @@ export const weeklyQuotaDefaults = {
 };
 const booleanDefaults = {
   showPet: true, showQuotaRing: true, showContextRing: true,
-  sfxEnabled: false, showBubble: true, quietBubbles: true, alwaysOnTop: true, showDockIcon: false,
-  showSidecarDesktopControls: true, showSidecarContextCard: true, showSidecarQuotaCard: true, checkUpdates: true, autoMode: true,
-  ignoreReducedMotion: false
+  sfxEnabled: false, showBubble: true, quietBubbles: true, alwaysOnTop: process.platform !== 'darwin', showDockIcon: false,
+  showSidecarDesktopControls: true, showSidecarContextCard: true, showSidecarQuotaCard: true, showAllModelQuotas: false, checkUpdates: true, autoMode: true,
+  ignoreReducedMotion: false, autoStartDesktop: false
 };
 const pinnableActions = new Set(JSON.parse(readFileSync(new URL('../sidecars/gemini_chan/actions.json', import.meta.url), 'utf8'))
   .filter(action => action.oneShot !== true).map(action => action.id));
 const validators = {
   ...Object.fromEntries(Object.keys(booleanDefaults).map(key => [key, value => typeof value === 'boolean'])),
   ...Object.fromEntries(positionKeys.map(key => [key, value => value === null || isPoint(value)])),
+  apiProvider: value => ['auto', 'gemini', 'claude'].includes(value),
+  apiPeriod: value => value === 'weekly' || value === '5h',
+  sidebarPalette: value => ['google', 'native', 'aurora', 'sakura'].includes(value),
   language: value => Object.hasOwn(languages, value),
   side: isDesktopSide,
   scale: value => desktopScales.includes(value),
   quotaSelection: isQuotaSelection,
   skin: isSkinSelection,
+  claudeSkin: isSkinSelection,
+  characterMode: isCharacterMode,
+  defaultCharacter: isCharacterId,
   pinned: value => value === null || pinnableActions.has(value),
   contextRingMode: value => value === 'percent' || value === 'tokens',
   quotaRingDisplay: isRingDisplay,
@@ -143,6 +172,67 @@ const lockWait = new Int32Array(new SharedArrayBuffer(4));
 
 export function desktopMask(config) {
   return displayKeys.reduce((mask, key, index) => mask | (config[key] ? 1 << index : 0), 0);
+}
+
+// On Windows, hooks are invoked via a short-lived cmd.exe so process.ppid exits immediately.
+// The sidecar shares Antigravity's lifetime and records the host PID for hook auto-start and watchdog rebinding.
+export function recordDesktopHost(path = desktopHostPath, { hostPid = process.ppid, sidecarPid = process.pid } = {}) {
+  writeJson(path, { hostPid, sidecarPid });
+}
+
+const autoStartDismissWindowMs = 12 * 3600_000;
+
+function dismissedInState(state, now = Date.now(), signal = process.kill, currentHostPid) {
+  if (!state?.dismissedAt) return false;
+  if (Number.isSafeInteger(currentHostPid) && currentHostPid > 1 &&
+      Number.isSafeInteger(state.hostPid) && state.hostPid > 1 && state.hostPid !== currentHostPid) {
+    return false;
+  }
+  if (Number.isSafeInteger(state.hostPid) && state.hostPid > 1) {
+    try { signal(state.hostPid, 0); }
+    catch (err) { if (err.code === 'ESRCH') return false; }
+  }
+  if (now - state.dismissedAt > autoStartDismissWindowMs) return false;
+  return true;
+}
+
+export function isAutoStartDismissed(path = desktopAutoStartPath, now = Date.now(), signal = process.kill, currentHostPid) {
+  return dismissedInState(readJson(path), now, signal, currentHostPid);
+}
+
+export function markAutoStartDismissed(hostPid, path = desktopAutoStartPath, now = Date.now()) {
+  return withFileLock(path, () => {
+    const state = readJson(path) ?? {};
+    writeJson(path, {
+      ...state, dismissedAt: now,
+      hostPid: Number.isSafeInteger(hostPid) && hostPid > 1 ? hostPid : null
+    });
+  });
+}
+
+export function clearAutoStartDismissed(path = desktopAutoStartPath) {
+  return withFileLock(path, () => {
+    const state = readJson(path);
+    if (!state?.dismissedAt) return true;
+    writeJson(path, { ...state, dismissedAt: null, hostPid: null });
+    return true;
+  });
+}
+
+export function claimAutoStartAttempt(path = desktopAutoStartPath, now = Date.now(), cooldownMs = 10_000, {
+  signal = process.kill, currentHostPid, respectDismissal = false, dismissGuardMs = 0
+} = {}) {
+  return withFileLock(path, () => {
+    const state = readJson(path) ?? {};
+    if (respectDismissal && dismissedInState(state, now, signal, currentHostPid) &&
+        (!dismissGuardMs || now - state.dismissedAt <= dismissGuardMs)) {
+      return false;
+    }
+    if (Number.isFinite(state.lastAttemptAt) && now >= state.lastAttemptAt &&
+        now - state.lastAttemptAt < cooldownMs) return false;
+    writeJson(path, { ...state, dismissedAt: null, hostPid: null, lastAttemptAt: now });
+    return true;
+  });
 }
 
 function normalizeRingDisplay(mode, visible) {
@@ -168,9 +258,15 @@ function normalizeConfig(data) {
     lastActiveDesktopMask: mask || (Number.isInteger(savedMask) && savedMask > 0 && savedMask <= allDesktopItems
       ? savedMask : allDesktopItems),
     language: normalizeLanguage(data?.language),
+    apiProvider: validators.apiProvider(data?.apiProvider) ? data.apiProvider : 'auto',
+    apiPeriod: validators.apiPeriod(data?.apiPeriod) ? data.apiPeriod : 'weekly',
+    sidebarPalette: validators.sidebarPalette(data?.sidebarPalette) ? data.sidebarPalette : 'google',
     side: isDesktopSide(data?.side) ? data.side : 'left',
     scale: validators.scale(data?.scale) ? data.scale : 1,
     skin: isSkinSelection(data?.skin) ? data.skin : 'auto',
+    claudeSkin: isSkinSelection(data?.claudeSkin) ? data.claudeSkin : 'auto',
+    characterMode: isCharacterMode(data?.characterMode) ? data.characterMode : 'auto',
+    defaultCharacter: isCharacterId(data?.defaultCharacter) ? data.defaultCharacter : 'gemini',
     quotaSelection: isQuotaSelection(data?.quotaSelection) ? data.quotaSelection : 'gemini:5h',
     contextRingMode: validators.contextRingMode(data?.contextRingMode) ? data.contextRingMode : 'percent',
     edgeInset: validators.edgeInset(data?.edgeInset) ? data.edgeInset : 0,
