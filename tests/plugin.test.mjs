@@ -5230,6 +5230,12 @@ test('sidebar renders desktop control and update preferences and wires their act
   let card = get('pools').children[0];
   let weeklyBtn = card.querySelector('.mq-track-btn');
   let miniBtn = card.querySelector('.mq-mini-group');
+  let titleRow = card.querySelector('.mq-title-row');
+  let row5h = card.querySelector('.mq-5h-row');
+  assert.equal(titleRow.querySelector('.mq-mini-group'), null);
+  assert.equal(row5h.querySelector('.mq-mini-group'), miniBtn);
+  assert.equal(row5h.querySelector('.mq-5h-label').textContent, '5h');
+  assert.ok(row5h.querySelector('.mq-5h-tip'));
   assert.equal(weeklyBtn.tagName, 'DIV');
   assert.equal(miniBtn.tagName, 'DIV');
   assert.equal(miniBtn.querySelector('.mq-ring-dot'), null);

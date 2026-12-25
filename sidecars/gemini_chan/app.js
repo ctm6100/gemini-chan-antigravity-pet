@@ -570,14 +570,15 @@ function buildQuotaGroups(groups, interactive) {
     miniTrack.append(miniUsed, miniFill, miniSeam);
     const miniPct = el('span', 'mq-mini-pct', '—');
     miniGroup.append(miniTrack, miniPct);
-    titleRow.append(nameSpan, miniGroup);
+    titleRow.append(nameSpan);
 
     const row5h = el('div', 'mq-5h-row');
+    const h5Label = el('span', 'mq-5h-label', label('5h'));
     const reset5hTip = el('span', 'mq-5h-tip');
     reset5hTip.setAttribute('data-tip-align', 'left');
     const reset5hText = el('span', 'mq-5h-countdown', '—');
     reset5hTip.append(createClockIcon(), reset5hText);
-    row5h.append(reset5hTip);
+    row5h.append(h5Label, miniGroup, reset5hTip);
     identity.append(titleRow, row5h);
     left.append(avatar, identity);
 
@@ -632,6 +633,7 @@ function buildQuotaGroups(groups, interactive) {
       nowPill,
       weeklyId: weeklyRow.id,
       h5Id: h5Row?.id ?? null,
+      h5Label,
       miniGroup,
       miniUsed,
       miniFill,
@@ -782,6 +784,7 @@ function updateQuota(quota, selection, interactive) {
     refs.groupName = group.name ?? refs.groupName;
     refs.avatar.alt = groupTitle;
     refs.nameSpan.textContent = groupTitle;
+    refs.h5Label.textContent = label('5h');
     refs.heroBtn.setAttribute('data-tip', label('Click to toggle Remain / Used'));
     refs.nowPill.textContent = label('Now');
 
