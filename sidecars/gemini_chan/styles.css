@@ -49,6 +49,33 @@
   --spectrum: linear-gradient(105deg, #ffa57a, #f5789c 48%, #cb91e7);
   --rim: var(--spectrum);
 }
+:root[data-palette="carbon"] {
+  --brand: #e2b767;
+  --messages: #5a8dee;
+  --replies: #e2b767;
+  --tools: #9fb4e8;
+  --system: #7bc4a8;
+  --spectrum: linear-gradient(105deg, #5a8dee, #8ea8e8 36%, #e2b767 74%, #f2d599);
+  --rim: conic-gradient(from -45deg, #e2b767 0 24%, #5a8dee 34% 58%, #9fb4e8 68% 82%, #e2b767);
+}
+:root[data-palette="neon"] {
+  --brand: #ff626e;
+  --messages: #ff626e;
+  --replies: #ff9c6e;
+  --tools: #9b8aff;
+  --system: #e47eb8;
+  --spectrum: linear-gradient(105deg, #9b8aff, #e47eb8 38%, #ff626e 72%, #ffa86b);
+  --rim: conic-gradient(from -45deg, #ff626e 0 26%, #ffa86b 34% 50%, #9b8aff 62% 84%, #ff626e);
+}
+:root[data-palette="helium"] {
+  --brand: #3b71dc;
+  --messages: #3b71dc;
+  --replies: #d89b32;
+  --tools: #42b4e6;
+  --system: #7e8ce0;
+  --spectrum: linear-gradient(105deg, #42b4e6, #3b71dc 42%, #8e9bf0 70%, #e4b457);
+  --rim: conic-gradient(from -45deg, #3b71dc 0 28%, #42b4e6 38% 58%, #e4b457 68% 86%, #3b71dc);
+}
 
 * { box-sizing: border-box; }
 [hidden], :root[data-desktop-controls="false"] [data-desktop-control] { display: none !important; }

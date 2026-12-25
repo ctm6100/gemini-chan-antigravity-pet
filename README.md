@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.vi.md">Tiếng Việt</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
 <p align="center">
@@ -37,10 +37,10 @@
 - **Live Model Quota & Context (CTX) dual rings.** Tracks your native Gemini and Claude/GPT weekly & 5-hour quotas alongside live per-conversation context usage (`used / limit` & cache hit rate) with zero token cost. Pick any quota pool in **Settings → Desktop Display → Quota Ring** (or the desktop menu) to bind the desktop Quota ring, and click either desktop ring to toggle its detail card.
 - **Redesigned Model Quotas & Context cards.** The sidebar **Model Quotas** card features single-layer **Gemini** and **Claude / GPT** cards with a **Used / Remain** toggle (`Used` by default), clickable hero percentages, live-ticking 5-hour countdowns, time-of-day amber reset ticks, and an inline **Reserve %** drawer. Switch between the active provider and **Show all model quotas** in **Settings → Sidebar**. **Weekly days** defaults to weekdays (**Mon–Fri**); toggle days directly in the top bar (or pick **Custom segments** / **Off** in **Settings → General → Weekly quota segments**), and the **Today +X%** / **Over −X%** pill compares your remaining quota against the days still ahead. The **Context** card shows a circular model avatar with a model-specific color outline (`Neon`, `Neon R`, `Argon`, `Carbon`, `Hydrogen`, Gemini, Claude, GPT, or DeepSeek fallback) alongside the active model badge.
 - **Flexible display modes (including rings-only mode).** Independently toggle **Show Pet**, **Show Quota Ring**, and **Show Context Ring**. Drag the Quota and Context rings independently anywhere on the desktop. Hide the character to keep both rings visible, or hide the rings to keep only the character.
-- **English, 简体中文, 繁體中文, and 日本語 built in.** Switch languages from either the sidebar or desktop menu for full UI, menus, meter details, and all 37 action quote pools.
+- **English, 简体中文, 繁體中文, 日本語, and 한국어 built in.** Switch languages from either the sidebar or desktop menu for full UI, menus, meter details, and all 37 action quote pools.
 - **Quiet rainbow-glow bubbles & gentle wind-chime SFX.** Unified dark slate bubbles with a soft Gemini rainbow border announce key task/quota moments without spamming your screen. Optional Web Audio SFX play subtle wind-chime / marimba tones tailored to headpats, work pokes, and task completions.
 - **Interactive reactions & desk toys.** Pet her while idle, poke her while she is working for a quick “busy coding” reaction, or pull out a Feather Wand / Yarn Ball on the desktop. Pin any pose and click **↺ Auto** anytime to resume following Antigravity.
-- **Zero prompt context & easy to extend.** All hook, quota, and context tracking stay local and out of your model prompt. Add custom quotes via `custom-quotes.json` (English, 简体中文, 繁體中文, 日本語) or add new actions in `actions.json`.
+- **Zero prompt context & easy to extend.** All hook, quota, and context tracking stay local and out of your model prompt. Add custom quotes via `custom-quotes.json` (English, 简体中文, 繁體中文, 日本語, 한국어) or add new actions in `actions.json`.
 
 ## Quick Install
 
@@ -244,7 +244,7 @@ Create `custom-quotes.json` in `~/.antigravity-gemini-chan/` on macOS or Linux, 
 }
 ```
 
-The original `states` and `ambient` entries extend the English pools. Add the same shape under `languages.zh`, `languages["zh-TW"]`, or `languages.ja` for Simplified Chinese, Traditional Chinese, or Japanese lines. Both views skip duplicates and blank entries. Reopen the pane or restart the desktop app to load your edits.
+The original `states` and `ambient` entries extend the English pools. Add the same shape under `languages.zh`, `languages["zh-TW"]`, `languages.ja`, or `languages.ko` for Simplified Chinese, Traditional Chinese, Japanese, or Korean lines. Both views skip duplicates and blank entries. Reopen the pane or restart the desktop app to load your edits.
 
 ## Adding Your Own States
 

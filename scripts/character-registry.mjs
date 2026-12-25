@@ -51,7 +51,7 @@ export const workVariants = Object.freeze({
 });
 
 function quotePaths(directory) {
-  return Object.freeze(Object.fromEntries(['en', 'zh', 'zh-TW', 'ja'].map(language => [
+  return Object.freeze(Object.fromEntries(['en', 'zh', 'zh-TW', 'ja', 'ko'].map(language => [
     language, fileURLToPath(new URL(directory + 'quotes' + (language === 'en' ? '' : '-' + language) + '.json', import.meta.url))
   ])));
 }

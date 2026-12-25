@@ -203,7 +203,7 @@ test('pajamas auto-apply at 22:00 with partial override, manual selection and fe
     writeFileSync(join(directory, 'pack.json'), JSON.stringify({ autoTrigger, actions, priority, name }));
     for (const { video } of Object.values(actions)) writeFileSync(join(directory, video), 'fixture');
   };
-  const names = { en: 'Starlight Pajamas', zh: '星月睡衣', 'zh-TW': '星月睡衣', ja: '星月パジャマ' };
+  const names = { en: 'Starlight Pajamas', zh: '星月睡衣', 'zh-TW': '星月睡衣', ja: '星月パジャマ', ko: '별빛 파자마' };
   pack('pajamas', { routineSlots: ['late_night'], festivals: [] },
     { idle: { video: 'idle.webm' }, sleeping: { video: 'sleeping.webm' } }, 10, names);
   pack('festival', { festivals: ['new_year'] });
@@ -234,10 +234,10 @@ test('pajamas auto-apply at 22:00 with partial override, manual selection and fe
   }
 });
 
-test('all eight released actions and greetings have four-language copy', () => {
+test('all eight released actions and greetings have five-language copy', () => {
   const read = name => JSON.parse(readFileSync(new URL('../sidecars/gemini_chan/' + name, import.meta.url), 'utf8'));
   const live = read('actions.json').map(({ id }) => id);
-  for (const suffix of ['', '-zh', '-zh-TW', '-ja']) {
+  for (const suffix of ['', '-zh', '-zh-TW', '-ja', '-ko']) {
     const book = read('quotes' + suffix + '.json');
     const pick = createQuotePicker(mergeQuotes(live, book), () => 0);
     for (const id of newIds) {

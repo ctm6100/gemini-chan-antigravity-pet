@@ -17,7 +17,7 @@ export const characterPack = {
   name: 'Gemini-chan',
   actionsPath: join(root, 'sidecars/gemini_chan/actions.json'),
   quotesPath: join(root, 'sidecars/gemini_chan/quotes.json'),
-  localizedQuotesPaths: Object.fromEntries(['zh', 'zh-TW', 'ja'].map(language => [
+  localizedQuotesPaths: Object.fromEntries(['zh', 'zh-TW', 'ja', 'ko'].map(language => [
     language, join(root, 'sidecars/gemini_chan', 'quotes-' + language + '.json')
   ])),
   framesDir: join(root, 'assets/states'),
@@ -28,7 +28,7 @@ export const characterPack = {
 export function createAntigravityAdapter(character, {
   stateFile = hookStatePath, quotaFile = quotaSnapshotPath, refreshFile = quotaRefreshPath,
   clock = Date.now, random = Math.random, activeConversationFile = join(dirname(stateFile), 'active-conversation.json'),
-  contextFile = contextSnapshotPath,
+  contextFile = contextSnapshotPath, poseFile = join(dirname(stateFile), 'sidecar-pose.json'),
   readContext
 } = {}) {
   const contextEngine = createContextEngine({ clock });
@@ -61,6 +61,7 @@ export function createAntigravityAdapter(character, {
   let quotaBaseline;
 
   let rotation;
+  let actionIds = new Set();
   let pickers;
   function setCharacter(pack) {
     character = pack;
@@ -71,6 +72,7 @@ export function createAntigravityAdapter(character, {
   }
   function setActions(actions, variants = []) {
     idleState.setActions(actions);
+    actionIds = new Set([...actions, ...variants].map(action => action.id));
     rotation = character.characterId ? workRotation(character.characterId, [...actions, ...variants]) : undefined;
   }
   setCharacter(character);
@@ -123,9 +125,20 @@ export function createAntigravityAdapter(character, {
       const work = isWorkPhase(state) ? state : null;
       const recovering = isWorkRecovering(hook, now);
       if (work) lastWorkAt = now;
+      const scheduledPose = schedulePose(state, now, { work, recovering, covered, rotation });
+      let pose = scheduledPose;
+      if (!covered && !hookOneShot && !(hook?.errorUntil > now) && poseFile) {
+        const synced = readJson(poseFile);
+        if (synced && typeof synced.actionId === 'string' &&
+            synced.characterId === (character.characterId ?? 'gemini') &&
+            Number.isFinite(synced.at) && now - synced.at >= -5000 && now - synced.at <= 15_000 &&
+            actionIds.has(synced.actionId)) {
+          pose = synced.actionId;
+        }
+      }
       return {
         state, work, hasActiveWork: Boolean(hookWork || work), conversationId,
-        pose: schedulePose(state, now, { work, recovering, covered, rotation }),
+        pose,
         hookOneShotToken: state === hookOneShot?.state ? hookOneShot.token : undefined,
         errorUntil: hook?.errorUntil, resetUntil: recent?.resetUntil, event: hook?.event, eventId: hook?.eventId, activityAt: lastActivity,
         turnId: hookWork ? hook.turnId : undefined,

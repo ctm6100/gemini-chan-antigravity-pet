@@ -1,5 +1,20 @@
 import { hitsInteractiveRegion, windowHitShape } from './hit-test.mjs';
 
+export function cursorNearBounds(cursor, bounds, padding = 64) {
+  if (!cursor || !bounds) return false;
+  return cursor.x >= bounds.x - padding &&
+    cursor.x <= bounds.x + bounds.width + padding &&
+    cursor.y >= bounds.y - padding &&
+    cursor.y <= bounds.y + bounds.height + padding;
+}
+
+export function nextInputPollInterval({ feather = false, needsCursor = false, cursorNear = false, suspended = false } = {}) {
+  if (suspended) return 0;
+  if (feather) return 15;
+  if (!needsCursor) return 250;
+  return cursorNear ? 15 : 180;
+}
+
 export function createOverlayInput(window, inputShape) {
   let bounds;
   let zoom = 1;
@@ -48,6 +63,9 @@ export function createOverlayInput(window, inputShape) {
 
   return {
     get nativeShapeActive() { return Boolean(inputShape?.available && lastShape); },
+    isCursorNear(cursor, padding = 64) {
+      return activeDrag || cursorNearBounds(cursor, bounds, padding);
+    },
     dispose() {
       if (selectedXid !== undefined) inputShape.forgetWindow(selectedXid);
       selectedXid = lastShape = undefined;

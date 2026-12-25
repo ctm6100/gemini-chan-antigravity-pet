@@ -38,6 +38,7 @@ export const desktopLauncherPath = join(runtime, 'desktop-launcher.json');
 export const desktopPidPath = join(runtime, 'desktop-pet.pid');
 export const desktopQuitPath = join(runtime, 'desktop-pet-quit.json');
 export const desktopAutoStartPath = join(runtime, 'desktop-autostart.json');
+export const sidecarPosePath = join(runtime, 'sidecar-pose.json');
 export const desktopHostPath = join(runtime, 'desktop-host.json');
 export const desktopRuntimeDir = join(runtime, 'desktop-runtime');
 
@@ -149,7 +150,7 @@ const validators = {
   ...Object.fromEntries(positionKeys.map(key => [key, value => value === null || isPoint(value)])),
   apiProvider: value => ['auto', 'gemini', 'claude'].includes(value),
   apiPeriod: value => value === 'weekly' || value === '5h',
-  sidebarPalette: value => ['google', 'native', 'aurora', 'sakura'].includes(value),
+  sidebarPalette: value => ['auto', 'google', 'native', 'aurora', 'sakura', 'carbon', 'neon', 'helium'].includes(value),
   language: value => Object.hasOwn(languages, value),
   side: isDesktopSide,
   scale: value => desktopScales.includes(value),
@@ -260,7 +261,7 @@ function normalizeConfig(data) {
     language: normalizeLanguage(data?.language),
     apiProvider: validators.apiProvider(data?.apiProvider) ? data.apiProvider : 'auto',
     apiPeriod: validators.apiPeriod(data?.apiPeriod) ? data.apiPeriod : 'weekly',
-    sidebarPalette: validators.sidebarPalette(data?.sidebarPalette) ? data.sidebarPalette : 'google',
+    sidebarPalette: validators.sidebarPalette(data?.sidebarPalette) ? data.sidebarPalette : 'auto',
     side: isDesktopSide(data?.side) ? data.side : 'left',
     scale: validators.scale(data?.scale) ? data.scale : 1,
     skin: isSkinSelection(data?.skin) ? data.skin : 'auto',
@@ -506,6 +507,33 @@ function presentationStore(path) {
 export function readPresentation(path) {
   const config = readUnifiedConfig(presentationStore(path));
   return Object.fromEntries([...displayKeys, 'language', 'sfxEnabled'].map(key => [key, config[key]]));
+}
+
+const antigravityConfigPath = join(homedir(), '.gemini', 'config', 'config.json');
+let cachedHostTheme = { path: '', mtimeMs: -1, palette: null };
+
+export function detectHostElementPalette(configPath = antigravityConfigPath) {
+  try {
+    const mtimeMs = statSync(configPath).mtimeMs;
+    if (cachedHostTheme.path === configPath && cachedHostTheme.mtimeMs === mtimeMs) {
+      return cachedHostTheme.palette;
+    }
+    const raw = JSON.parse(readFileSync(configPath, 'utf8'));
+    const us = raw?.userSettings ?? {};
+    const isLight = us.themeMode === 'THEME_MODE_LIGHT';
+    const preset = String(
+      (isLight ? (us.pluginThemeLight?.preset ?? us.customThemeSeedsLight?.preset)
+        : (us.pluginThemeDark?.preset ?? us.customThemeSeedsDark?.preset)) ?? ''
+    ).toLowerCase();
+    let palette = null;
+    if (preset.includes('carbon')) palette = 'carbon';
+    else if (preset.includes('neon')) palette = 'neon';
+    else if (preset.includes('helium')) palette = 'helium';
+    cachedHostTheme = { path: configPath, mtimeMs, palette };
+    return palette;
+  } catch {
+    return null;
+  }
 }
 
 export function setPresentation(key, value, path) {

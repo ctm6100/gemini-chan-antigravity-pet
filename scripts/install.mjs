@@ -7,7 +7,7 @@ import { desktopLauncherPath, desktopRuntimeDir, readJson, readRegularText, with
 const defaultSource = fileURLToPath(new URL('..', import.meta.url));
 const packageFiles = [
   'plugin.json', 'hooks.json', 'package.json', 'LICENSE',
-  'README.md', 'README.zh-CN.md', 'README.zh-TW.md', 'README.ja.md', 'README.vi.md',
+  'README.md', 'README.zh-CN.md', 'README.zh-TW.md', 'README.ja.md', 'README.ko.md', 'README.vi.md',
   'scripts', 'sidecars', 'desktop', 'assets', 'tests',
   'docs/images/x-demo-54s.webp', 'docs/images/states-showcase.png'
 ];

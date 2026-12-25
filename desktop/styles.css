@@ -136,7 +136,7 @@ body[data-side="right"] :is(#ring-report, #quote[data-long])[data-bubble-style="
   transform: translateX(calc(var(--toward-pet) * 6px));
 }
 #quote.is-popping { pointer-events: none; }
-html:is([lang="zh"], [lang="zh-TW"], [lang="ja"]) #quote.bubble { font-size: 15px; }
+html:is([lang="zh"], [lang="zh-TW"], [lang="ja"], [lang="ko"]) #quote.bubble { font-size: 15px; }
 #ring-report {
   pointer-events: auto;
   width: 236px;
