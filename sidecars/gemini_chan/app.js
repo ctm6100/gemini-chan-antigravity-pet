@@ -17,6 +17,31 @@ const imageCache = createLruCache(12, promise => void promise.then(url => url &&
 const videoCache = createLruCache(8);
 const placeholder = $('sprite').querySelector('.placeholder').cloneNode(true);
 const reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+const colorSchemeQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+function isSidecarLightTheme() {
+  const theme = document.documentElement.dataset.theme;
+  if (theme === 'light') return true;
+  if (theme === 'dark') return false;
+  return colorSchemeQuery ? !colorSchemeQuery.matches : false;
+}
+function resolveAutoPalette(state) {
+  const palettes = state?.hostThemePalettes;
+  if (palettes && typeof palettes === 'object') {
+    if (palettes.mode === 'THEME_MODE_LIGHT') return palettes.light ?? 'google';
+    if (palettes.mode === 'THEME_MODE_DARK') return palettes.dark ?? 'google';
+    return (isSidecarLightTheme() ? palettes.light : palettes.dark) ?? 'google';
+  }
+  return state?.hostPalette ?? 'google';
+}
+function syncAutoPalette() {
+  if (!data) return;
+  const prefPalette = data.display?.sidebarPalette ?? 'auto';
+  if (prefPalette === 'auto') document.documentElement.dataset.palette = resolveAutoPalette(data);
+}
+colorSchemeQuery?.addEventListener?.('change', syncAutoPalette);
+if (typeof MutationObserver === 'function') {
+  new MutationObserver(syncAutoPalette).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
 const motionListeners = new Set();
 const motion = {
   get matches() { return !data?.display?.ignoreReducedMotion && reducedMotionQuery.matches; },
@@ -1201,7 +1226,7 @@ function renderSettings(config) {
   const edgeValue = $('pref-edgeInset-value');
   if (edgeValue && !editingEdgeInset) edgeValue.textContent = (config.edgeInset ?? 0) + 'px';
   const prefPalette = config.sidebarPalette ?? 'auto';
-  document.documentElement.dataset.palette = prefPalette === 'auto' ? (data?.hostPalette ?? 'google') : prefPalette;
+  document.documentElement.dataset.palette = prefPalette === 'auto' ? resolveAutoPalette(data) : prefPalette;
   document.documentElement.dataset.desktopControls = String(config.showSidecarDesktopControls !== false);
   const active = data?.desktopPet?.active === true;
   const visible = active && displaySwitches.some(key => config[key]);

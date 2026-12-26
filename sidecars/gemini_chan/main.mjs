@@ -17,7 +17,7 @@ import { findAppDataDirs, findHostAppDataDir, modelSlug } from '../../scripts/co
 import { modelAssetFiles } from '../../scripts/context-display.mjs';
 import { createCycleApiValueReader, matchesPoolFamily } from '../../scripts/api-value.mjs';
 import {
-  claimAutoStartAttempt, claimRoutineGreeting, clearAutoStartDismissed, countRunningHookSessions, customQuotesPath, detectHostElementPalette, hookStatePath, quotaRefreshPath, quotaSnapshotPath,
+  claimAutoStartAttempt, claimRoutineGreeting, clearAutoStartDismissed, countRunningHookSessions, customQuotesPath, detectHostElementPalette, detectHostThemePalettes, hookStatePath, quotaRefreshPath, quotaSnapshotPath,
   isConversationId, desktopMask, desktopRuntimeDir, desktopToyPath, displayKeys,
   readActiveConversation, readContextSnapshot, readHookState, readParallelDuet, readUnifiedConfig, recordDesktopHost, reportVisibleConversation,
   readJson, readRegularText, setUnifiedConfig, settingsPath, sidecarPosePath, toggleDesktopMask, withFileLock, writeAtomic, writeContextSnapshot, writeJson
@@ -460,7 +460,7 @@ function snapshot(data, now = Date.now(), announceEvents = true, context) {
     exhaustedDuetFamilies: exhaustedQuotaFamilies(currentQuota, now),
     fallbackFrame: activeAssets.fallbackFrame, conversationId: conversation, noticeStream,
     notice: bubbles.notice?.expiresAt > now ? bubbles.notice : null,
-    language, display: presentation, hostPalette: detectHostElementPalette(), completion, showContext: presentation.showSidecarContextCard,
+    language, display: presentation, hostPalette: detectHostElementPalette(), hostThemePalettes: detectHostThemePalettes(), completion, showContext: presentation.showSidecarContextCard,
     update: updates.available(presentation.checkUpdates),
     context,
     apiValue, activeProvider,

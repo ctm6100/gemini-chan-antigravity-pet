@@ -8,7 +8,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "test": "node --test tests/asset-resolver.test.mjs tests/character-registry.test.mjs tests/character-selection.test.mjs tests/plugin.test.mjs tests/routine.test.mjs",
+    "test": "node --test tests/asset-resolver.test.mjs tests/character-registry.test.mjs tests/character-selection.test.mjs tests/context-engine.test.mjs tests/plugin.test.mjs tests/routine.test.mjs",
     "desktop": "node scripts/start-desktop.mjs"
   },
   "dependencies": {}

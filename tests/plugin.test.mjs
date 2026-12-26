@@ -22,7 +22,7 @@ import { resolveVideo } from '../sidecars/gemini_chan/video-assets.mjs';
 import { clearDesktopRecord, createDesktopController, currentDesktopHost, electronArgs, electronExecutable, launchDesktopDetached, liveDesktopInstance, watchDesktopParent } from '../scripts/desktop-pet.mjs';
 import { discoverT3CodeConfigDirs, installPlugin, parseInstallArgs, registerPluginInConfig } from '../scripts/install.mjs';
 import { parseDesktopCliArgs, runDesktopCli } from '../scripts/start-desktop.mjs';
-import { desktopMask, desktopPositionKeys, desktopScales, displayKeys, readActiveConversation, readHookState, readJson, readParallelDuet, readPresentation, readUnifiedConfig,
+import { desktopMask, desktopPositionKeys, desktopScales, detectHostElementPalette, detectHostThemePalettes, displayKeys, readActiveConversation, readHookState, readJson, readParallelDuet, readPresentation, readUnifiedConfig,
   reportVisibleConversation, resetDesktopPositions, resolveRuntimeDirectory, setPresentation, setUnifiedConfig, toggleDesktopMask, watchUnifiedConfig, weeklyQuotaDefaults, withFileLock, writeJson } from '../scripts/runtime-paths.mjs';
 import { actionLabel, contextTooltip, languages, normalizeLanguage, t as translate } from '../sidecars/gemini_chan/i18n.mjs';
 import { completionCue, createSoundPlayer, soundForAction } from '../sidecars/gemini_chan/sfx.mjs';
@@ -3349,6 +3349,45 @@ test('sidebar palette defaults to Google and persists independently of display s
     assert.equal(setUnifiedConfig({ sidebarPalette: 'unknown' }, path), false);
     assert.equal(readUnifiedConfig(path).sidebarPalette, sidebarPalette);
   }
+});
+
+test('host theme palette detection separates light and dark presets for THEME_MODE_INHERIT', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'gemini-host-theme-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const configPath = join(directory, 'config.json');
+
+  assert.deepEqual(detectHostThemePalettes(configPath), { mode: null, light: null, dark: null });
+  assert.equal(detectHostElementPalette(configPath), null);
+
+  writeJson(configPath, {
+    userSettings: {
+      themeMode: 'THEME_MODE_INHERIT',
+      pluginThemeLight: { preset: 'Alabaster Warm' },
+      pluginThemeDark: { preset: 'Gemini · Neon' }
+    }
+  });
+  assert.deepEqual(detectHostThemePalettes(configPath), {
+    mode: 'THEME_MODE_INHERIT',
+    light: null,
+    dark: 'neon'
+  });
+  assert.equal(detectHostElementPalette(configPath, { preferLight: true }), null);
+  assert.equal(detectHostElementPalette(configPath, { preferLight: false }), 'neon');
+
+  writeJson(configPath, {
+    userSettings: {
+      themeMode: 'THEME_MODE_LIGHT',
+      customThemeSeedsLight: { preset: 'Gemini · Helium' },
+      pluginThemeDark: { preset: 'Gemini · Carbon' }
+    }
+  });
+  utimesSync(configPath, new Date(Date.now() + 2000), new Date(Date.now() + 2000));
+  assert.deepEqual(detectHostThemePalettes(configPath), {
+    mode: 'THEME_MODE_LIGHT',
+    light: 'helium',
+    dark: 'carbon'
+  });
+  assert.equal(detectHostElementPalette(configPath), 'helium');
 });
 
 test('unified configuration migrates legacy files once and preserves all eight visibility masks', t => {
