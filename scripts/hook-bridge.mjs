@@ -92,8 +92,12 @@ function nextState(payload, previous, now) {
       start(work);
       const error = failed(payload);
       if (error) record('error');
+      const imageEvent = event === 'PostToolUse' && conversationId && tool === 'generate_image'
+        ? { id: eventId, at: now, conversationId, ...(appDataDir && { appDataDir }) }
+        : undefined;
       return {
         ...state, turnId, state: work, tool: relevantTool,
+        ...(imageEvent && { lastImageEvent: imageEvent }),
         ...(error && {
           state: 'error', resumeState: work, errorUntil: now + errorMs, errorTool: relevantTool,
           recoveryUntil: now + errorMs + workPoseMs
@@ -103,6 +107,9 @@ function nextState(payload, previous, now) {
     case 'Stop': {
       if (old?.event === 'Stop' && now - old.updatedAt < doneMs) return null;
       state.lastStopEvent = { id: eventId, at: now, conversationId };
+      if (conversationId && (tool === 'generate_image' || old?.tool === 'generate_image')) {
+        state.lastImageEvent = { id: eventId, at: now, conversationId, ...(appDataDir && { appDataDir }) };
+      }
       if (failed(payload) || /ERROR|CANCEL|FAIL|^MAX_|TERMINAL_CUSTOM_HOOK/.test(stopReason)) {
         record('error');
         return { ...state, turnId: null, recoveryUntil: null, state: 'error', resumeState: 'idle', errorUntil: now + errorMs, errorTool: relevantTool };
