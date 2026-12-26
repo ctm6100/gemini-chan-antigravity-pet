@@ -42,6 +42,13 @@ const MODEL_VISUALS = [
     glow: 'rgba(56, 189, 248, 0.34)'
   },
   {
+    id: 'helium',
+    test: raw => /\bhelium\b/.test(raw),
+    icon: '/assets/gemini_helium.png',
+    ring: 'linear-gradient(135deg, #7DD3FC, #FDE68A, #FDA4AF)',
+    glow: 'rgba(125, 211, 252, 0.36)'
+  },
+  {
     id: 'gemini',
     test: raw => /\bgemini\b/.test(raw),
     icon: '/assets/gemini_1024.png',

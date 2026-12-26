@@ -2966,6 +2966,8 @@ test('context header maps all model families to their icon and color outline and
     [{ model: 'gemini-4-carbon-high', modelLabel: 'Gemini 4 Carbon High' }, 'carbon', '/assets/gemin_carbon.png'],
     [{ model: 'gemini-pro-orchestrator', modelLabel: 'Orchestrator (Carbon)' }, 'carbon', '/assets/gemin_carbon.png'],
     [{ model: 'gemini-4-hydrogen-high', modelLabel: 'Gemini 4 Hydrogen High' }, 'hydrogen', '/assets/gemini_hrydogen.png'],
+    [{ model: 'gemini-4-helium-high', modelLabel: 'Gemini 4 Helium High' }, 'helium', '/assets/gemini_helium.png'],
+    [{ model: 'gemini-4-helium', modelLabel: 'Gemini 4 Helium' }, 'helium', '/assets/gemini_helium.png'],
     [{ model: 'gemini-3.1-pro', modelLabel: 'Gemini 3.1 Pro' }, 'gemini', '/assets/gemini_1024.png'],
     [{ model: 'claude-opus-4-6', modelLabel: 'Claude Opus 4.6' }, 'claude', '/assets/cluade_1024.png'],
     [{ model: 'gpt-oss-120b-medium', modelLabel: 'Gpt Oss 120b Medium' }, 'gpt', '/assets/gpt.png'],
