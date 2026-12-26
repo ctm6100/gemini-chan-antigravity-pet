@@ -3,6 +3,7 @@ import { lowQuotaThreshold } from './quota.mjs';
 
 const weeklyDurationMs = 7 * 86400 * 1000;
 const weeklyCalendarOrder = [1, 2, 3, 4, 5, 6, 0];
+export const defaultWeeklyQuotaDays = [1, 2, 3, 4, 5];
 
 export function normalizeWeeklyQuotaSegments(value) {
   return Number.isFinite(value) ? Math.min(20, Math.max(2, Math.trunc(value))) : 7;
@@ -10,7 +11,7 @@ export function normalizeWeeklyQuotaSegments(value) {
 
 export function normalizeWeeklyQuotaDays(value) {
   if (!Array.isArray(value) || !value.length ||
-      !Array.from(value).every(day => Number.isInteger(day) && day >= 0 && day <= 6)) return [...weeklyCalendarOrder];
+      !Array.from(value).every(day => Number.isInteger(day) && day >= 0 && day <= 6)) return [...defaultWeeklyQuotaDays];
   return weeklyCalendarOrder.filter(day => value.includes(day));
 }
 

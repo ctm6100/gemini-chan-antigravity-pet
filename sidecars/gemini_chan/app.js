@@ -2,11 +2,11 @@ import { bindRoleDuet } from '../../scripts/role-duet.mjs';
 import { createLruCache } from '../../scripts/lru-cache.mjs';
 import { createLoopBoundary } from '../../scripts/loop-boundary.mjs';
 import { actionLabel, normalizeLanguage, quotaName, t } from './i18n.mjs';
-import { contextReadouts, contextTokenCount, renderContextBreakdown } from '../../scripts/context-display.mjs';
+import { contextModelVisual, contextReadouts, contextTokenCount, renderContextBreakdown } from '../../scripts/context-display.mjs';
 import { hasBubbleRoom, bubbleRemaining, createQuoteThrottle } from '../../desktop/quote-throttle.mjs';
 import { createQuotePicker } from './quotes.mjs';
 import { createSoundPlayer } from './sfx.mjs';
-import { normalizeWeeklyQuotaDays, normalizeWeeklyQuotaSegments, quotaMeterCopy, renderQuotaMeter } from './quota-format.mjs';
+import { normalizeWeeklyQuotaDays, normalizeWeeklyQuotaSegments, quotaMeterCopy } from './quota-format.mjs';
 import { neoBananaPresentation } from './neo-banana-format.mjs';
 
 const $ = id => document.getElementById(id);
@@ -18,6 +18,31 @@ const imageCache = createLruCache(12, promise => void promise.then(url => url &&
 const videoCache = createLruCache(8);
 const placeholder = $('sprite').querySelector('.placeholder').cloneNode(true);
 const reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+const colorSchemeQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+function isSidecarLightTheme() {
+  const theme = document.documentElement.dataset.theme;
+  if (theme === 'light') return true;
+  if (theme === 'dark') return false;
+  return colorSchemeQuery ? !colorSchemeQuery.matches : false;
+}
+function resolveAutoPalette(state) {
+  const palettes = state?.hostThemePalettes;
+  if (palettes && typeof palettes === 'object') {
+    if (palettes.mode === 'THEME_MODE_LIGHT') return palettes.light ?? 'google';
+    if (palettes.mode === 'THEME_MODE_DARK') return palettes.dark ?? 'google';
+    return (isSidecarLightTheme() ? palettes.light : palettes.dark) ?? 'google';
+  }
+  return state?.hostPalette ?? 'google';
+}
+function syncAutoPalette() {
+  if (!data) return;
+  const prefPalette = data.display?.sidebarPalette ?? 'auto';
+  if (prefPalette === 'auto') document.documentElement.dataset.palette = resolveAutoPalette(data);
+}
+colorSchemeQuery?.addEventListener?.('change', syncAutoPalette);
+if (typeof MutationObserver === 'function') {
+  new MutationObserver(syncAutoPalette).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
 const motionListeners = new Set();
 const motion = {
   get matches() { return !data?.display?.ignoreReducedMotion && reducedMotionQuery.matches; },
@@ -37,7 +62,7 @@ const roleDuet = bindRoleDuet($('pet'), () => panelIsVisible() && !motion.matche
 });
 motion.addEventListener('change', () => { if (motion.matches) roleDuet.stop(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) roleDuet.stop(); });
-const quotaRows = new Map();
+const quotaCards = new Map();
 let data;
 let shown;
 let language;
@@ -52,8 +77,17 @@ const settingChoices = ['sidebarPalette', 'quotaRingDisplay', 'contextRingDispla
 const weeklyModeInput = $('pref-weeklyQuotaSegmentMode');
 const weeklyDaysGroup = $('pref-weeklyQuotaDays');
 const weeklySegmentsInput = $('pref-weeklyQuotaSegments');
+const quotaModeSwitcher = $('quota-mode-switcher');
+const quotaWorkingDays = $('quota-working-days');
+const quotaSettingsBtn = $('quota-settings-btn');
+const quotaSettingsDrawer = $('quota-settings-drawer');
+const quotaReserveInput = $('quota-reserve');
+const quotaReserveValue = $('quota-reserve-value');
 let weeklyModeDraft;
 let weeklyDaysDraft;
+let quotaMode = readLocalPref('quotaModeV2', 'used') === 'remain' ? 'remain' : 'used';
+let quotaReserve = Math.min(30, Math.max(0, Math.round(Number(readLocalPref('quotaReserve', '0')) || 0)));
+let quotaSettingsOpen = false;
 let editingEdgeInset = false;
 let editingWeeklySegments = false;
 let contextKey;
@@ -78,6 +112,21 @@ let updateCopyReset;
 let updateFeedback;
 let lastQuota;
 let quotaInteractive;
+
+function readLocalPref(key, fallback) {
+  try {
+    const value = globalThis.localStorage?.getItem('gemini-chan:' + key);
+    return value === null || value === undefined ? fallback : value;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalPref(key, value) {
+  try {
+    globalThis.localStorage?.setItem('gemini-chan:' + key, String(value));
+  } catch {}
+}
 
 async function request(path, body, signal) {
   const fetcher = window.sidecar?.fetch?.bind(window.sidecar) || window.fetch.bind(window);
@@ -460,48 +509,329 @@ function buildNeoBananaRow() {
   return row;
 }
 
+const PROVIDER_META = {
+  gemini: {
+    name: 'Gemini',
+    avatar: '/assets/gemini_1024.png',
+    gradient: 'linear-gradient(90deg, #4F8CFF 0%, #9B6DFF 52%, #EC6BC9 100%)'
+  },
+  claude: {
+    name: 'Claude / GPT',
+    avatar: '/assets/cluade_1024.png',
+    gradient: 'linear-gradient(90deg, #F59E6C 0%, #E8703A 55%, #D95A2B 100%)'
+  }
+};
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const pad2 = n => String(n).padStart(2, '0');
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function createClockIcon() {
+  if (typeof document.createElementNS !== 'function') {
+    return el('span', 'mq-clock-icon', '◷');
+  }
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', '11');
+  svg.setAttribute('height', '11');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const circle = document.createElementNS(ns, 'circle');
+  circle.setAttribute('cx', '12');
+  circle.setAttribute('cy', '12');
+  circle.setAttribute('r', '10');
+  const poly = document.createElementNS(ns, 'polyline');
+  poly.setAttribute('points', '12 6 12 12 16 14');
+  svg.append(circle, poly);
+  return svg;
+}
+
+function formatLive5hCountdown(resetTime, now = Date.now()) {
+  const target = typeof resetTime === 'string' ? Date.parse(resetTime) : NaN;
+  if (!Number.isFinite(target)) return null;
+  const remainingSec = Math.floor((target - now) / 1000);
+  if (remainingSec <= 0) return label('Reset due');
+  const h = Math.floor(remainingSec / 3600);
+  const m = Math.floor((remainingSec % 3600) / 60);
+  const s = remainingSec % 60;
+  return h > 0
+    ? label('{hours}h {minutes}m {seconds}s', { hours: h, minutes: pad2(m), seconds: pad2(s) })
+    : label('{minutes}m {seconds}s', { minutes: m, seconds: pad2(s) });
+}
+
+function formatExactResetTime(resetTime) {
+  const target = typeof resetTime === 'string' ? Date.parse(resetTime) : NaN;
+  if (!Number.isFinite(target)) return '';
+  const d = new Date(target);
+  return label('Exact reset {time}', { time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` });
+}
+
+function formatWeeklyResetTooltip(resetTime) {
+  const target = typeof resetTime === 'string' ? Date.parse(resetTime) : NaN;
+  if (!Number.isFinite(target)) return '';
+  const d = new Date(target);
+  return label('Reset {day} {time}', {
+    day: label(SHORT_WEEKDAYS[d.getDay()]),
+    time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  });
+}
+
+function computeWeeklyTimeline(weeklyRow, config, now = Date.now()) {
+  const mode = config?.weeklyQuotaSegmentMode ?? 'schedule';
+  const activeDays = normalizeWeeklyQuotaDays(config?.weeklyQuotaDays);
+  const segments = mode === 'custom'
+    ? normalizeWeeklyQuotaSegments(config?.weeklyQuotaSegments)
+    : mode === 'off' ? 0 : activeDays.length;
+
+  const weekMs = 7 * 86400 * 1000;
+  const target = typeof weeklyRow?.resetTime === 'string' ? Date.parse(weeklyRow.resetTime) : NaN;
+  const hasValidReset = Number.isFinite(target) && target - now > 0 && target - now <= weekMs;
+
+  const daySlots = [];
+  if (mode === 'schedule' && activeDays.length > 0) {
+    const activeSet = new Set(activeDays);
+    const anchor = hasValidReset ? new Date(target) : new Date(now);
+    const cursor = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
+    if (hasValidReset && anchor.getHours() === 0 && anchor.getMinutes() === 0 && anchor.getSeconds() === 0) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    const seenDays = new Set();
+    for (let i = 0; i < 7 && daySlots.length < activeDays.length; i++) {
+      const dayNum = cursor.getDay();
+      if (activeSet.has(dayNum) && !seenDays.has(dayNum)) {
+        seenDays.add(dayNum);
+        const startMs = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate()).getTime();
+        const endMs = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1).getTime();
+        daySlots.unshift({ dayNum, startMs, endMs });
+      }
+      cursor.setDate(cursor.getDate() - 1);
+    }
+  }
+
+  let resetPosLTR = 100;
+  if (hasValidReset && daySlots.length > 0) {
+    const last = daySlots[daySlots.length - 1];
+    if (target > last.startMs && target <= last.endMs) {
+      const timeOfDayFrac = (target - last.startMs) / (last.endMs - last.startMs);
+      resetPosLTR = ((daySlots.length - 1 + timeOfDayFrac) / daySlots.length) * 100;
+    }
+  }
+
+  let elapsedPct = 50;
+  if (daySlots.length > 0 && hasValidReset) {
+    const activeSlotIndex = daySlots.findIndex(slot => now >= slot.startMs && now < slot.endMs);
+    if (activeSlotIndex !== -1) {
+      const slot = daySlots[activeSlotIndex];
+      const dayFrac = (now - slot.startMs) / (slot.endMs - slot.startMs);
+      elapsedPct = ((activeSlotIndex + dayFrac) / daySlots.length) * 100;
+    } else {
+      const completed = daySlots.filter(slot => slot.endMs <= now).length;
+      elapsedPct = (completed / daySlots.length) * 100;
+    }
+    elapsedPct = Math.min(resetPosLTR, Math.max(0, elapsedPct));
+  } else if (hasValidReset) {
+    elapsedPct = Math.min(100, Math.max(0, ((weekMs - (target - now)) / weekMs) * 100));
+  } else if (Number.isFinite(weeklyRow?.meter?.expected)) {
+    elapsedPct = Math.min(100, Math.max(0, (1 - weeklyRow.meter.expected) * 100));
+  }
+
+  const daysChrono = daySlots.map(slot => slot.dayNum);
+  return { hasValidReset, segments, elapsedPct, resetPosLTR, daysChrono, todayDay: new Date(now).getDay() };
+}
+
 function buildQuotaGroups(groups, interactive) {
-  quotaRows.clear();
+  quotaCards.clear();
   neoBananaKey = undefined;
   quotaInteractive = interactive;
-  const sections = [];
-  for (const [index, group] of groups.entries()) {
-    const section = document.createElement('section');
-    section.className = 'quota-group';
-    const firstId = String(group.rows?.[0]?.id ?? '');
-    const provider = firstId.startsWith('claude:') || /claude|gpt/i.test(group.name ?? '')
-      ? 'claude'
-      : firstId.startsWith('gemini:') || /gemini/i.test(group.name ?? '')
-        ? 'gemini'
-        : '';
-    if (provider) section.dataset.provider = provider;
-    const heading = document.createElement('h3');
-    heading.className = 'model-badge';
-    heading.id = 'quota-group-' + index;
-    heading.textContent = group.name;
-    section.setAttribute('aria-labelledby', heading.id);
-    section.append(heading);
-    for (const { id, period } of group.rows) {
-      const template = $('quota-row').content.firstElementChild.cloneNode(true);
-      let row = template;
-      if (!interactive) {
-        row = document.createElement('div');
-        row.className = 'pool';
-        row.append(...template.children);
-        row.querySelector('.pool-ring').remove();
-      } else {
-        row.addEventListener('click', () => {
-          void update('/api/quota/selection', { id }, 'Could not change the desktop ring. Try again.');
-        });
-      }
-      row.querySelector('.pool-period').textContent = label(period);
-      quotaRows.set(id, row);
-      section.append(row);
-    }
-    if (provider === 'gemini') section.append(buildNeoBananaRow());
-    sections.push(section);
+  const cards = [];
+
+  for (const group of groups) {
+    const rows = group.rows ?? [];
+    const weeklyRow = rows.find(row => row.id.endsWith(':weekly')) ?? rows[0];
+    const h5Row = rows.find(row => row.id.endsWith(':5h')) ?? rows[1];
+    if (!weeklyRow) continue;
+
+    const providerKey = weeklyRow.id.startsWith('claude:') ? 'claude' : 'gemini';
+    const meta = PROVIDER_META[providerKey];
+
+    const groupTitle = label(group.name);
+
+    const card = el('section', 'mq-card');
+    card.dataset.provider = providerKey;
+
+    // Header
+    const head = el('div', 'mq-card-head');
+    const left = el('div', 'mq-card-left');
+    const avatar = el('img', 'mq-avatar');
+    avatar.alt = groupTitle;
+    avatar.src = meta.avatar;
+    void spriteUrl(meta.avatar).then(url => {
+      if (url) avatar.src = url;
+    });
+
+    const identity = el('div', 'mq-identity');
+    const titleRow = el('div', 'mq-title-row');
+    const nameSpan = el('span', 'mq-provider-name', groupTitle);
+
+    const miniGroup = el('div', 'mq-mini-group');
+    const miniTrack = el('span', 'mq-mini-track');
+    const miniUsed = el('span', 'mq-mini-used');
+    const miniFill = el('span', 'mq-mini-fill');
+    miniFill.style.background = meta.gradient;
+    const miniSeam = el('span', 'mq-mini-seam');
+    miniTrack.append(miniUsed, miniFill, miniSeam);
+    const miniPct = el('span', 'mq-mini-pct', '—');
+    miniGroup.append(miniTrack, miniPct);
+    titleRow.append(nameSpan);
+
+    const row5h = el('div', 'mq-5h-row');
+    const h5Label = el('span', 'mq-5h-label', label('5h'));
+    const reset5hTip = el('span', 'mq-5h-tip');
+    reset5hTip.setAttribute('data-tip-align', 'left');
+    const reset5hText = el('span', 'mq-5h-countdown', '—');
+    reset5hTip.append(createClockIcon(), reset5hText);
+    row5h.append(h5Label, miniGroup, reset5hTip);
+    identity.append(titleRow, row5h);
+    left.append(avatar, identity);
+
+    const heroBtn = el('button', 'mq-hero-btn');
+    heroBtn.type = 'button';
+    heroBtn.setAttribute('data-tip', label('Click to toggle Remain / Used'));
+    heroBtn.setAttribute('data-tip-align', 'right');
+    heroBtn.addEventListener('click', () => setQuotaMode(quotaMode === 'remain' ? 'used' : 'remain'));
+    const heroNum = el('span', 'mq-hero-num', '—');
+    const heroUnit = el('span', 'mq-hero-unit', '');
+    heroBtn.append(heroNum, heroUnit);
+    head.append(left, heroBtn);
+
+    // Weekly 5-Day Timeline
+    const timelineWrap = el('div', 'mq-timeline-wrap');
+    const nowMarker = el('div', 'mq-now-marker');
+    const nowPill = el('span', 'mq-now-pill', label('Now'));
+    nowMarker.append(nowPill, el('span', 'mq-now-line'));
+
+    const resetTick = el('div', 'mq-reset-tick');
+    resetTick.append(el('span', 'mq-reset-tick-bar'));
+
+    const trackBtn = el('div', 'mq-track-btn');
+    const trackOuter = el('div', 'mq-track-outer');
+    const trackUsed = el('div', 'mq-track-used');
+    const trackRemain = el('div', 'mq-track-remain');
+    trackRemain.style.background = meta.gradient;
+    const trackSeam = el('div', 'mq-track-seam');
+    const segLines = el('div', 'mq-seg-lines');
+    segLines.setAttribute('aria-hidden', 'true');
+    trackOuter.append(trackUsed, trackRemain, trackSeam, segLines);
+    trackBtn.append(trackOuter);
+
+    const dayLabels = el('div', 'mq-day-labels');
+    timelineWrap.append(nowMarker, resetTick, trackBtn, dayLabels);
+
+    // Footer
+    const footer = el('div', 'mq-card-footer');
+    const weeklyReset = el('span', 'mq-weekly-reset', '');
+    const deltaPill = el('span', 'mq-delta-pill', '');
+    deltaPill.hidden = true;
+    footer.append(weeklyReset, deltaPill);
+
+    card.append(head, timelineWrap, footer);
+    if (providerKey === 'gemini') card.append(buildNeoBananaRow());
+    cards.push(card);
+    quotaCards.set(providerKey, {
+      providerKey,
+      groupName: group.name,
+      avatar,
+      nameSpan,
+      heroBtn,
+      nowPill,
+      weeklyId: weeklyRow.id,
+      h5Id: h5Row?.id ?? null,
+      h5Label,
+      miniGroup,
+      miniUsed,
+      miniFill,
+      miniSeam,
+      miniPct,
+      reset5hTip,
+      reset5hText,
+      heroNum,
+      heroUnit,
+      timelineWrap,
+      nowMarker,
+      resetTick,
+      trackBtn,
+      trackUsed,
+      trackRemain,
+      trackSeam,
+      segLines,
+      dayLabels,
+      weeklyReset,
+      deltaPill,
+      latestH5ResetTime: null
+    });
   }
-  $('pools').replaceChildren(...sections);
+
+  $('pools').replaceChildren(...cards);
+}
+
+function renderQuotaModeUI() {
+  if (quotaModeSwitcher) {
+    quotaModeSwitcher.setAttribute('data-mode', quotaMode);
+    for (const btn of quotaModeSwitcher.children) {
+      if (!btn.dataset?.setMode) continue;
+      const active = btn.dataset.setMode === quotaMode;
+      btn.classList?.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    }
+  }
+  if (quotaReserveInput && quotaReserveInput.value !== String(quotaReserve)) quotaReserveInput.value = String(quotaReserve);
+  if (quotaReserveValue) quotaReserveValue.textContent = `${quotaReserve}%`;
+}
+
+function renderWorkingDaysBar(config) {
+  if (!quotaWorkingDays) return;
+  const days = weeklyDaysDraft ?? normalizeWeeklyQuotaDays(config?.weeklyQuotaDays);
+  const mode = weeklyModeDraft?.value ?? config?.weeklyQuotaSegmentMode ?? 'schedule';
+  const isSchedule = mode === 'schedule';
+  quotaWorkingDays.classList?.toggle('is-disabled', !isSchedule);
+  for (const pill of quotaWorkingDays.children) {
+    const day = Number(pill.dataset?.quotaDay);
+    if (!Number.isInteger(day)) continue;
+    const selected = days.includes(day);
+    const shortKey = pill.dataset?.short ?? SHORT_WEEKDAYS[day];
+    if (shortKey) pill.textContent = label(shortKey).slice(0, 1);
+    pill.disabled = !isSchedule;
+    pill.classList?.toggle('active', selected);
+    pill.setAttribute('aria-pressed', String(selected));
+    pill.setAttribute('aria-disabled', String(!isSchedule || (selected && days.length === 1)));
+  }
+}
+
+function setQuotaMode(nextMode) {
+  quotaMode = nextMode === 'remain' ? 'remain' : 'used';
+  writeLocalPref('quotaModeV2', quotaMode);
+  renderQuotaModeUI();
+  if (data?.quota) {
+    lastQuota = undefined;
+    updateQuota(data.quota, data.quotaSelection, data.display?.showSidecarDesktopControls !== false);
+  }
+}
+
+function effectivePercentages(fraction) {
+  if (!Number.isFinite(fraction)) return { remain: null, used: null };
+  const rawRemain = Math.round((fraction + Number.EPSILON) * 100);
+  const remain = Math.min(100, Math.max(0, rawRemain - quotaReserve));
+  return { remain, used: 100 - remain };
 }
 
 let neoBananaTimer;
@@ -634,7 +964,6 @@ function renderQuotaView(snapshot) {
   for (const id of quotaProviders) $('view-' + id).setAttribute('aria-pressed', String(id === visible));
   for (const section of sections) {
     section.hidden = single && section.dataset.provider !== visible;
-    section.children[0].hidden = single;
   }
   if (data && neoBananaRowVisible()) {
     renderNeoBanana(data.neoBanana, data.display?.showNeoBananaStatus !== false);
@@ -651,34 +980,191 @@ for (const id of quotaProviders) {
 }
 
 function updateQuota(quota, selection, interactive) {
-  const serialized = JSON.stringify([quota, interactive ? selection : null, interactive, language]);
+  const display = data?.display ?? {};
+  const serialized = JSON.stringify([
+    quota, interactive ? selection : null, interactive, language,
+    quotaMode, quotaReserve, display.weeklyQuotaSegmentMode, display.weeklyQuotaDays, display.weeklyQuotaSegments
+  ]);
   if (serialized === lastQuota) return;
   lastQuota = serialized;
+
+  renderQuotaModeUI();
+  renderWorkingDaysBar(display);
+
   const plan = $('plan');
   plan.hidden = !quota.plan;
   plan.textContent = quota.plan || '';
   $('quota-message').hidden = quota.available;
   setText('quota-message', label('Quota unavailable'));
 
-  if (!quotaRows.size || quotaInteractive !== interactive) buildQuotaGroups(quota.groups, interactive);
-  for (const [index, { name, rows }] of quota.groups.entries()) {
-    setText('quota-group-' + index, label(name));
-    for (const pool of rows) {
-      const row = quotaRows.get(pool.id);
-      const meterCopy = quotaMeterCopy(pool.meter, language);
-      if (interactive) {
-        row.setAttribute('aria-pressed', pool.id === selection);
-        row.setAttribute('aria-label', [
-          label(name), label(pool.period), pool.fraction === null ? label('Quota unavailable')
-            : label('{percent} remaining', { percent: pool.percentage }),
-          pool.countdown, meterCopy.status, meterCopy.guide
-        ].filter(Boolean).join(', '));
-        row.querySelector('.pool-ring').textContent = label('Ring');
-      }
-      row.querySelector('.pool-period').textContent = label(pool.period);
-      row.querySelector('.pool-value').textContent = pool.percentage;
-      renderQuotaMeter(row, pool.fraction, pool.meter, meterCopy, pool.countdown);
+  const groups = quota.groups ?? [];
+  if (!quotaCards.size || quotaInteractive !== interactive) buildQuotaGroups(groups, interactive);
+
+  const isRemain = quotaMode === 'remain';
+  const now = Date.now();
+
+  for (const group of groups) {
+    const rows = group.rows ?? [];
+    const weeklyRow = rows.find(row => row.id.endsWith(':weekly')) ?? rows[0];
+    const h5Row = rows.find(row => row.id.endsWith(':5h')) ?? rows[1];
+    if (!weeklyRow) continue;
+
+    const providerKey = weeklyRow.id.startsWith('claude:') ? 'claude' : 'gemini';
+    const refs = quotaCards.get(providerKey);
+    if (!refs) continue;
+
+    const groupTitle = label(group.name ?? refs.groupName);
+    refs.groupName = group.name ?? refs.groupName;
+    refs.avatar.alt = groupTitle;
+    refs.nameSpan.textContent = groupTitle;
+    refs.h5Label.textContent = label('5h');
+    refs.heroBtn.setAttribute('data-tip', label('Click to toggle Remain / Used'));
+    refs.nowPill.textContent = label('Now');
+
+    const wk = effectivePercentages(weeklyRow.fraction);
+    const h5 = effectivePercentages(h5Row?.fraction);
+
+    // Hero percentage
+    if (wk.remain === null) {
+      refs.heroNum.textContent = '—';
+      refs.heroUnit.textContent = '';
+    } else {
+      refs.heroNum.textContent = `${isRemain ? wk.remain : wk.used}%`;
+      refs.heroUnit.textContent = label(isRemain ? 'left' : 'used');
     }
+
+    // 5h mini progress bar
+    if (h5.remain === null) {
+      refs.miniPct.textContent = '—';
+      refs.miniUsed.style.width = '0%';
+      refs.miniFill.style.left = '0%';
+      refs.miniFill.style.width = '0%';
+      refs.miniSeam.style.opacity = '0';
+    } else {
+      refs.miniPct.textContent = `${isRemain ? h5.remain : h5.used}%`;
+      if (isRemain) {
+        refs.miniUsed.style.width = '0%';
+        refs.miniFill.style.left = '0%';
+        refs.miniFill.style.width = `${h5.remain}%`;
+        refs.miniSeam.style.left = `${h5.remain}%`;
+        refs.miniSeam.style.opacity = '0';
+      } else {
+        refs.miniUsed.style.width = `${h5.used}%`;
+        refs.miniFill.style.left = `${h5.used}%`;
+        refs.miniFill.style.width = `${h5.remain}%`;
+        refs.miniSeam.style.left = `${h5.used}%`;
+        refs.miniSeam.style.opacity = h5.used > 0 && h5.remain > 0 ? '1' : '0';
+      }
+    }
+
+    // 5h countdown + exact reset tooltip
+    refs.latestH5ResetTime = h5Row?.resetTime ?? null;
+    const h5Countdown = formatLive5hCountdown(refs.latestH5ResetTime, now) ?? h5Row?.countdown ?? '—';
+    refs.reset5hText.textContent = h5Countdown;
+    const exactTip = formatExactResetTime(refs.latestH5ResetTime);
+    if (exactTip) refs.reset5hTip.setAttribute('data-tip', exactTip);
+    else refs.reset5hTip.removeAttribute('data-tip');
+
+    // Weekly timeline bars & markers (bounded by exact time-of-day reset position)
+    const timeline = computeWeeklyTimeline(weeklyRow, display, now);
+    refs.nowMarker.hidden = !timeline.hasValidReset;
+    const wkRemPct = wk.remain ?? 0;
+    const wkUsedPct = wk.used ?? 0;
+    const span = timeline.resetPosLTR;
+    const usedWidth = (wkUsedPct / 100) * span;
+    const remWidth = (wkRemPct / 100) * span;
+
+    let resetTickPos;
+    if (isRemain) {
+      const resetLeft = 100 - span;
+      resetTickPos = resetLeft;
+      refs.trackUsed.style.width = '0%';
+      refs.trackRemain.style.left = `${resetLeft.toFixed(2)}%`;
+      refs.trackRemain.style.width = `${remWidth.toFixed(2)}%`;
+      refs.trackSeam.style.left = `${(resetLeft + remWidth).toFixed(2)}%`;
+      refs.trackSeam.style.opacity = '0';
+
+      refs.nowMarker.style.left = `${(100 - timeline.elapsedPct).toFixed(2)}%`;
+      refs.resetTick.style.left = `${resetLeft.toFixed(2)}%`;
+    } else {
+      resetTickPos = span;
+      refs.trackUsed.style.width = `${usedWidth.toFixed(2)}%`;
+      refs.trackRemain.style.left = `${usedWidth.toFixed(2)}%`;
+      refs.trackRemain.style.width = `${remWidth.toFixed(2)}%`;
+      refs.trackSeam.style.left = `${usedWidth.toFixed(2)}%`;
+      refs.trackSeam.style.opacity = wkUsedPct > 0 && wkRemPct > 0 ? '1' : '0';
+
+      refs.nowMarker.style.left = `${timeline.elapsedPct.toFixed(2)}%`;
+      refs.resetTick.style.left = `${span.toFixed(2)}%`;
+    }
+
+    if (resetTickPos < 18) refs.resetTick.setAttribute('data-tip-align', 'left');
+    else if (resetTickPos > 82) refs.resetTick.setAttribute('data-tip-align', 'right');
+    else refs.resetTick.removeAttribute('data-tip-align');
+
+    const weeklyTip = formatWeeklyResetTooltip(weeklyRow.resetTime);
+    if (weeklyTip) {
+      refs.resetTick.hidden = false;
+      refs.resetTick.setAttribute('data-tip', weeklyTip);
+    } else {
+      refs.resetTick.hidden = true;
+    }
+
+    // Segment dividers
+    const segCount = timeline.segments;
+    if (segCount >= 2) {
+      refs.segLines.hidden = false;
+      refs.segLines.style.gridTemplateColumns = `repeat(${segCount}, 1fr)`;
+      if (refs.segLines.children.length !== segCount) {
+        refs.segLines.replaceChildren(...Array.from({ length: segCount }, () => el('span', 'mq-seg-cell')));
+      }
+    } else {
+      refs.segLines.hidden = true;
+      refs.segLines.replaceChildren();
+    }
+
+    // Day labels underneath (RTL in Remain, LTR in Used)
+    if (timeline.daysChrono.length) {
+      const ordered = isRemain ? [...timeline.daysChrono].reverse() : timeline.daysChrono;
+      refs.dayLabels.hidden = false;
+      refs.dayLabels.style.gridTemplateColumns = `repeat(${ordered.length}, 1fr)`;
+      refs.dayLabels.replaceChildren(...ordered.map(dayNum => {
+        const shortName = SHORT_WEEKDAYS[dayNum];
+        const cls = dayNum === timeline.todayDay ? 'mq-day-label today' : 'mq-day-label';
+        return el('span', cls, label(shortName));
+      }));
+    } else {
+      refs.dayLabels.hidden = true;
+      refs.dayLabels.replaceChildren();
+    }
+
+    // Footer
+    refs.weeklyReset.textContent = weeklyRow.countdown ?? '';
+    const meterCopy = quotaMeterCopy(weeklyRow.meter ?? {}, language);
+    if (meterCopy.status) {
+      refs.deltaPill.hidden = false;
+      refs.deltaPill.textContent = meterCopy.status;
+      const isPositive = (weeklyRow.meter?.pace ?? 0) > 0;
+      refs.deltaPill.classList.toggle('positive', isPositive);
+      refs.deltaPill.classList.toggle('negative', !isPositive);
+      refs.deltaPill.title = meterCopy.guide || '';
+    } else {
+      refs.deltaPill.hidden = true;
+      refs.deltaPill.textContent = '';
+      refs.deltaPill.classList.remove('positive', 'negative');
+    }
+  }
+}
+
+function tickQuotaCountdowns() {
+  if (document.hidden || !quotaCards.size) return;
+  const now = Date.now();
+  for (const refs of quotaCards.values()) {
+    if (!refs.latestH5ResetTime) continue;
+    const next = formatLive5hCountdown(refs.latestH5ResetTime, now);
+    if (next && refs.reset5hText.textContent !== next) refs.reset5hText.textContent = next;
+    const tip = formatExactResetTime(refs.latestH5ResetTime);
+    if (tip) refs.reset5hTip.setAttribute('data-tip', tip);
   }
 }
 
@@ -917,6 +1403,7 @@ function renderWeeklySettings(config) {
     button.setAttribute('aria-pressed', selected);
     button.setAttribute('aria-disabled', selected && days.length === 1);
   }
+  renderWorkingDaysBar({ ...config, weeklyQuotaSegmentMode: mode, weeklyQuotaDays: days });
 }
 
 function renderSettings(config) {
@@ -948,7 +1435,7 @@ function renderSettings(config) {
   const edgeValue = $('pref-edgeInset-value');
   if (edgeValue && !editingEdgeInset) edgeValue.textContent = (config.edgeInset ?? 0) + 'px';
   const prefPalette = config.sidebarPalette ?? 'auto';
-  document.documentElement.dataset.palette = prefPalette === 'auto' ? (data?.hostPalette ?? 'google') : prefPalette;
+  document.documentElement.dataset.palette = prefPalette === 'auto' ? resolveAutoPalette(data) : prefPalette;
   document.documentElement.dataset.desktopControls = String(config.showSidecarDesktopControls !== false);
   const active = data?.desktopPet?.active === true;
   const visible = active && displaySwitches.some(key => config[key]);
@@ -1048,8 +1535,25 @@ function renderContext(context) {
   if (key === contextKey) return;
   contextKey = key;
   const { percent, tokens, usedPct } = contextReadouts(context);
+  const visual = contextModelVisual(context);
+  const modelWrap = $('context-model-wrap');
+  const modelIcon = $('context-model-icon');
+  const modelText = context?.modelLabel ? label(context.modelLabel) : '';
+  if (modelWrap) {
+    modelWrap.style.setProperty('--model-ring', visual.ring);
+    modelWrap.style.setProperty('--model-glow', visual.glow);
+    modelWrap.dataset.modelIcon = visual.id;
+    modelWrap.title = modelText;
+  }
+  if (modelIcon) {
+    modelIcon.dataset.iconPath = visual.icon;
+    modelIcon.src = visual.icon;
+    void spriteUrl(visual.icon).then(url => {
+      if (url && modelIcon.dataset.iconPath === visual.icon) modelIcon.src = url;
+    });
+  }
   $('context-model').hidden = !context?.modelLabel;
-  setText('context-model', context?.modelLabel ? label(context.modelLabel) : '');
+  setText('context-model', modelText);
   $('context-model').title = $('context-model').textContent;
   setText('context-percent', percent);
   setText('context-tokens', tokens);
@@ -1296,6 +1800,9 @@ async function refreshQuota() {
   const button = $('refresh');
   if (button.disabled) return;
   button.disabled = true;
+  button.classList?.remove('spinning');
+  void button.offsetWidth;
+  button.classList?.add('spinning');
   try {
     await update('/api/quota/refresh', {}, 'Quota refresh could not reach Gemini-chan.');
   } finally {
@@ -1353,19 +1860,60 @@ weeklyModeInput.addEventListener('change', () => {
   });
 });
 for (const button of weeklyDaysGroup.children) {
-  button.addEventListener('click', () => {
-    if (!data?.display || weeklyDaysGroup.hidden) return;
-    const days = weeklyDaysDraft ?? normalizeWeeklyQuotaDays(data.display.weeklyQuotaDays);
-    const day = Number(button.dataset.day);
-    if (days.length === 1 && days.includes(day)) return;
-    const next = normalizeWeeklyQuotaDays(days.includes(day) ? days.filter(value => value !== day) : [...days, day]);
-    weeklyDaysDraft = next;
+  button.addEventListener('click', () => toggleWeeklyDay(Number(button.dataset.day), weeklyDaysGroup.hidden));
+}
+function toggleWeeklyDay(day, blocked = false) {
+  if (!data?.display || blocked || !Number.isInteger(day)) return;
+  const days = weeklyDaysDraft ?? normalizeWeeklyQuotaDays(data.display.weeklyQuotaDays);
+  if (days.length === 1 && days.includes(day)) return;
+  const next = normalizeWeeklyQuotaDays(days.includes(day) ? days.filter(value => value !== day) : [...days, day]);
+  weeklyDaysDraft = next;
+  renderWeeklySettings(data.display);
+  lastQuota = undefined;
+  if (data.quota) updateQuota(data.quota, data.quotaSelection, data.display?.showSidecarDesktopControls !== false);
+  void update('/api/presentation', { key: 'weeklyQuotaDays', value: next }).then(() => {
+    if (weeklyDaysDraft !== next) return;
+    weeklyDaysDraft = undefined;
     renderWeeklySettings(data.display);
-    void update('/api/presentation', { key: 'weeklyQuotaDays', value: next }).then(() => {
-      if (weeklyDaysDraft !== next) return;
-      weeklyDaysDraft = undefined;
-      renderWeeklySettings(data.display);
-    });
+  });
+}
+if (quotaModeSwitcher) {
+  for (const btn of quotaModeSwitcher.children) {
+    if (btn.dataset?.setMode) {
+      btn.addEventListener('click', () => setQuotaMode(btn.dataset.setMode));
+    }
+  }
+}
+if (quotaWorkingDays) {
+  for (const pill of quotaWorkingDays.children) {
+    const day = Number(pill.dataset?.quotaDay);
+    if (Number.isInteger(day)) {
+      pill.addEventListener('click', () => {
+        const mode = weeklyModeDraft?.value ?? data?.display?.weeklyQuotaSegmentMode ?? 'schedule';
+        toggleWeeklyDay(day, mode !== 'schedule');
+      });
+    }
+  }
+}
+if (quotaSettingsBtn && quotaSettingsDrawer) {
+  quotaSettingsBtn.addEventListener('click', () => {
+    quotaSettingsOpen = !quotaSettingsOpen;
+    quotaSettingsDrawer.classList?.toggle('open', quotaSettingsOpen);
+    quotaSettingsDrawer.setAttribute('aria-hidden', String(!quotaSettingsOpen));
+    quotaSettingsDrawer.inert = !quotaSettingsOpen;
+    quotaSettingsDrawer.toggleAttribute?.('inert', !quotaSettingsOpen);
+    quotaSettingsBtn.setAttribute('aria-expanded', String(quotaSettingsOpen));
+  });
+}
+if (quotaReserveInput) {
+  quotaReserveInput.addEventListener('input', () => {
+    quotaReserve = Math.min(30, Math.max(0, Math.round(Number(quotaReserveInput.value) || 0)));
+    writeLocalPref('quotaReserve', quotaReserve);
+    renderQuotaModeUI();
+    if (data?.quota) {
+      lastQuota = undefined;
+      updateQuota(data.quota, data.quotaSelection, data.display?.showSidecarDesktopControls !== false);
+    }
   });
 }
 weeklySegmentsInput.addEventListener('input', () => { editingWeeklySegments = true; });
@@ -1423,6 +1971,7 @@ async function start() {
     watchPanelVisibility();
     void spriteUrl(fallbackFrame ?? defaultIdleFrame);
     void poll();
+    setInterval(tickQuotaCountdowns, 1000);
   } catch {
     showNotice('Gemini-chan could not load its actions. Reopen the panel to try again.');
   }

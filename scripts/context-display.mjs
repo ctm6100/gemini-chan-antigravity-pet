@@ -5,6 +5,84 @@ const contextCategories = [
   ['system', 'System & Extensions']
 ];
 
+const MODEL_VISUALS = [
+  {
+    id: 'gemini-4-neon-r',
+    test: raw => /gemini[\s_-]*4[\s_-]*neon[\s_-]*r\b/.test(raw),
+    icon: '/assets/gemini_kr.png',
+    ring: 'linear-gradient(135deg, #98F5E1, #C4B5FD, #E2E8F0)',
+    glow: 'rgba(152, 245, 225, 0.34)'
+  },
+  {
+    id: 'neon',
+    test: raw => /\bneon\b/.test(raw),
+    icon: '/assets/gemini_neon.png',
+    ring: 'linear-gradient(135deg, #60C8FF, #A5F3FC, #FDE68A, #F9A8D4)',
+    glow: 'rgba(96, 200, 255, 0.34)'
+  },
+  {
+    id: 'argon',
+    test: raw => /\bargon\b/.test(raw),
+    icon: '/assets/gemini_argon.png',
+    ring: 'linear-gradient(135deg, #7C6CFF, #A78BFA, #60A5FA)',
+    glow: 'rgba(124, 108, 255, 0.36)'
+  },
+  {
+    id: 'carbon',
+    test: raw => /\bcarbon\b/.test(raw),
+    icon: '/assets/gemin_carbon.png',
+    ring: 'linear-gradient(135deg, #CBD5E1, #64748B, #E2E8F0)',
+    glow: 'rgba(148, 163, 184, 0.34)'
+  },
+  {
+    id: 'hydrogen',
+    test: raw => /\b(?:hydrogen|hrydogen|hrydon)\b/.test(raw),
+    icon: '/assets/gemini_hrydogen.png',
+    ring: 'linear-gradient(135deg, #38BDF8, #93C5FD, #F472B6)',
+    glow: 'rgba(56, 189, 248, 0.34)'
+  },
+  {
+    id: 'gemini',
+    test: raw => /\bgemini\b/.test(raw),
+    icon: '/assets/gemini_1024.png',
+    ring: 'linear-gradient(135deg, #4F8CFF, #9B6DFF, #EC6BC9)',
+    glow: 'rgba(155, 109, 255, 0.35)'
+  },
+  {
+    id: 'claude',
+    test: raw => /\bclaude\b/.test(raw),
+    icon: '/assets/cluade_1024.png',
+    ring: 'linear-gradient(135deg, #F59E6C, #E8703A, #D95A2B)',
+    glow: 'rgba(232, 112, 58, 0.36)'
+  },
+  {
+    id: 'gpt',
+    test: raw => /\b(?:gpt|openai)\b/.test(raw),
+    icon: '/assets/gpt.png',
+    ring: 'linear-gradient(135deg, #F8FAFC, #CBD5E1, #94A3B8)',
+    glow: 'rgba(226, 232, 240, 0.34)'
+  }
+];
+
+const DEFAULT_MODEL_VISUAL = {
+  id: 'ds',
+  icon: '/assets/ds.png',
+  ring: 'linear-gradient(135deg, #3B82F6, #2563EB, #60A5FA)',
+  glow: 'rgba(59, 130, 246, 0.36)'
+};
+
+export const modelAssetFiles = [...new Set([
+  ...MODEL_VISUALS.map(entry => entry.icon),
+  DEFAULT_MODEL_VISUAL.icon
+].map(path => path.replace(/^\/assets\//, '')))];
+
+export function contextModelVisual(context) {
+  const raw = [context?.model, context?.modelLabel].filter(Boolean).join(' ').toLowerCase();
+  const match = raw ? MODEL_VISUALS.find(entry => entry.test(raw)) : undefined;
+  const { id, icon, ring, glow } = match ?? DEFAULT_MODEL_VISUAL;
+  return { id, icon, ring, glow };
+}
+
 export function contextTokenCount(value, digits = 0) {
   if (!Number.isFinite(value)) return '—';
   if (value >= 1_000_000) return (value / 1_000_000).toFixed(digits || 1) + 'M';

@@ -137,7 +137,7 @@ const isRingDisplay = value => ringDisplayModes.includes(value);
 const allDesktopItems = (1 << displayKeys.length) - 1;
 export const weeklyQuotaDefaults = {
   weeklyQuotaSegmentMode: 'schedule',
-  weeklyQuotaDays: [1, 2, 3, 4, 5, 6, 0],
+  weeklyQuotaDays: [1, 2, 3, 4, 5],
   weeklyQuotaSegments: 7
 };
 const booleanDefaults = {
@@ -513,30 +513,41 @@ export function readPresentation(path) {
 }
 
 const antigravityConfigPath = join(homedir(), '.gemini', 'config', 'config.json');
-let cachedHostTheme = { path: '', mtimeMs: -1, palette: null };
+let cachedHostTheme = { path: '', mtimeMs: -1, palettes: { mode: null, light: null, dark: null } };
 
-export function detectHostElementPalette(configPath = antigravityConfigPath) {
+function resolveElementPalette(preset) {
+  const value = String(preset ?? '').toLowerCase();
+  if (value.includes('carbon')) return 'carbon';
+  if (value.includes('neon')) return 'neon';
+  if (value.includes('helium')) return 'helium';
+  return null;
+}
+
+export function detectHostThemePalettes(configPath = antigravityConfigPath) {
   try {
     const mtimeMs = statSync(configPath).mtimeMs;
     if (cachedHostTheme.path === configPath && cachedHostTheme.mtimeMs === mtimeMs) {
-      return cachedHostTheme.palette;
+      return cachedHostTheme.palettes;
     }
     const raw = JSON.parse(readFileSync(configPath, 'utf8'));
     const us = raw?.userSettings ?? {};
-    const isLight = us.themeMode === 'THEME_MODE_LIGHT';
-    const preset = String(
-      (isLight ? (us.pluginThemeLight?.preset ?? us.customThemeSeedsLight?.preset)
-        : (us.pluginThemeDark?.preset ?? us.customThemeSeedsDark?.preset)) ?? ''
-    ).toLowerCase();
-    let palette = null;
-    if (preset.includes('carbon')) palette = 'carbon';
-    else if (preset.includes('neon')) palette = 'neon';
-    else if (preset.includes('helium')) palette = 'helium';
-    cachedHostTheme = { path: configPath, mtimeMs, palette };
-    return palette;
+    const palettes = {
+      mode: typeof us.themeMode === 'string' ? us.themeMode : null,
+      light: resolveElementPalette(us.pluginThemeLight?.preset ?? us.customThemeSeedsLight?.preset),
+      dark: resolveElementPalette(us.pluginThemeDark?.preset ?? us.customThemeSeedsDark?.preset)
+    };
+    cachedHostTheme = { path: configPath, mtimeMs, palettes };
+    return palettes;
   } catch {
-    return null;
+    return { mode: null, light: null, dark: null };
   }
+}
+
+export function detectHostElementPalette(configPath = antigravityConfigPath, { preferLight = false } = {}) {
+  const { mode, light, dark } = detectHostThemePalettes(configPath);
+  if (mode === 'THEME_MODE_LIGHT') return light;
+  if (mode === 'THEME_MODE_DARK') return dark;
+  return preferLight ? light : dark;
 }
 
 export function setPresentation(key, value, path) {

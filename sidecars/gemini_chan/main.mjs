@@ -14,10 +14,11 @@ import { bubbleDurationMs, minDisplayMs } from '../../desktop/quote-throttle.mjs
 import { createLogger } from '../../desktop/logger.mjs';
 import { SidecarApp, Response } from 'sidecar_sdk';
 import { findAppDataDirs, findHostAppDataDir, modelSlug } from '../../scripts/context-engine.mjs';
+import { modelAssetFiles } from '../../scripts/context-display.mjs';
 import { createNeoBananaTracker } from '../../scripts/neo-banana.mjs';
 import { createCycleApiValueReader, matchesPoolFamily } from '../../scripts/api-value.mjs';
 import {
-  claimAutoStartAttempt, claimRoutineGreeting, clearAutoStartDismissed, countRunningHookSessions, customQuotesPath, detectHostElementPalette, hookStatePath, neoBananaStatePath, quotaRefreshPath, quotaSnapshotPath,
+  claimAutoStartAttempt, claimRoutineGreeting, clearAutoStartDismissed, countRunningHookSessions, customQuotesPath, detectHostElementPalette, detectHostThemePalettes, hookStatePath, neoBananaStatePath, quotaRefreshPath, quotaSnapshotPath,
   isConversationId, desktopMask, desktopRuntimeDir, desktopToyPath, displayKeys,
   readActiveConversation, readContextSnapshot, readHookState, readParallelDuet, readUnifiedConfig, recordDesktopHost, reportVisibleConversation,
   readJson, readRegularText, setUnifiedConfig, settingsPath, sidecarPosePath, toggleDesktopMask, withFileLock, writeAtomic, writeContextSnapshot, writeJson
@@ -464,7 +465,7 @@ function snapshot(data, now = Date.now(), announceEvents = true, context) {
     exhaustedDuetFamilies: exhaustedQuotaFamilies(currentQuota, now),
     fallbackFrame: activeAssets.fallbackFrame, conversationId: conversation, noticeStream,
     notice: bubbles.notice?.expiresAt > now ? bubbles.notice : null,
-    language, display: presentation, hostPalette: detectHostElementPalette(), completion, showContext: presentation.showSidecarContextCard,
+    language, display: presentation, hostPalette: detectHostElementPalette(), hostThemePalettes: detectHostThemePalettes(), completion, showContext: presentation.showSidecarContextCard,
     update: updates.available(presentation.checkUpdates),
     context,
     apiValue, activeProvider,
@@ -491,6 +492,7 @@ function snapshot(data, now = Date.now(), announceEvents = true, context) {
           return {
             id, period,
             fraction: pool?.fraction ?? null,
+            resetTime: pool?.resetTime ?? null,
             percentage: pool ? formatPercent(pool.fraction) : '—',
             countdown: formatCountdown(pool?.resetTime, now, language),
             meter: weeklyQuotaMeter({ id, fraction: pool?.fraction, resetTime: pool?.resetTime }, presentation, now)
@@ -588,7 +590,9 @@ for (const [route, asset] of routes) {
     return new Response('Not found', { status: 404, headers: noStore });
   }, 'GET');
 }
-app.api('/assets/logo.png', staticFile('../../assets/logo.png'), 'GET');
+for (const file of ['logo.png', ...modelAssetFiles]) {
+  app.api('/assets/' + file, staticFile('../../assets/' + file), 'GET');
+}
 app.api('/api/state', data => snapshot(data), 'GET');
 app.api('/api/conversation/visible', data => {
   const now = Date.now();

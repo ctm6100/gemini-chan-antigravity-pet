@@ -77,7 +77,10 @@
 
     <section id="context-card" class="context-card surface" aria-labelledby="context-heading">
       <header class="context-header">
-        <h2 id="context-heading" data-text="Context">Context</h2>
+        <h2 id="context-heading" class="sr-only" data-text="Context">Context</h2>
+        <span id="context-model-wrap" class="context-model-avatar" aria-hidden="true">
+          <img id="context-model-icon" src="/assets/ds.png" alt="">
+        </span>
         <span id="context-model" class="model-badge" hidden></span>
         <button id="context-link" class="small-button" type="button" aria-pressed="false" data-desktop-control
           data-label="Show Context Ring" data-title="Show Context Ring"><span aria-hidden="true">▣</span> CTX</button>
@@ -154,33 +157,61 @@
     </section>
 
     <section id="quota-card" class="quota-card surface" aria-labelledby="quota-heading">
-      <header class="quota-header">
-        <h2 id="quota-heading" data-text="Model Quotas">Model Quotas</h2>
-        <span id="plan" class="plan" hidden></span>
-        <button id="refresh" data-label="Refresh Quota" data-title="Refresh Quota" class="icon-button" type="button" title="Refresh quota" aria-label="Refresh quota">↻</button>
-      </header>
+      <h2 id="quota-heading" class="sr-only" data-text="Model Quotas">Model Quotas</h2>
+      <div class="mq-controls">
+        <div id="quota-mode-switcher" class="mq-segmented" data-mode="used" role="tablist" data-label="Quota display mode" aria-label="Quota display mode">
+          <span class="mq-seg-thumb" aria-hidden="true"></span>
+          <button type="button" class="mq-seg-btn" data-set-mode="remain" role="tab" aria-selected="false" data-text="Remain">Remain</button>
+          <button type="button" class="mq-seg-btn active" data-set-mode="used" role="tab" aria-selected="true" data-text="Used">Used</button>
+        </div>
+
+        <div id="quota-working-days" class="mq-days" role="group" data-label="Working days" aria-label="Working days">
+          <button type="button" class="mq-day-pill" data-quota-day="0" data-short="Sun" data-label="Sunday" data-title="Sunday" aria-label="Sunday" aria-pressed="false" title="Sunday">S</button>
+          <button type="button" class="mq-day-pill active" data-quota-day="1" data-short="Mon" data-label="Monday" data-title="Monday" aria-label="Monday" aria-pressed="true" title="Monday">M</button>
+          <button type="button" class="mq-day-pill active" data-quota-day="2" data-short="Tue" data-label="Tuesday" data-title="Tuesday" aria-label="Tuesday" aria-pressed="true" title="Tuesday">T</button>
+          <button type="button" class="mq-day-pill active" data-quota-day="3" data-short="Wed" data-label="Wednesday" data-title="Wednesday" aria-label="Wednesday" aria-pressed="true" title="Wednesday">W</button>
+          <button type="button" class="mq-day-pill active" data-quota-day="4" data-short="Thu" data-label="Thursday" data-title="Thursday" aria-label="Thursday" aria-pressed="true" title="Thursday">T</button>
+          <button type="button" class="mq-day-pill active" data-quota-day="5" data-short="Fri" data-label="Friday" data-title="Friday" aria-label="Friday" aria-pressed="true" title="Friday">F</button>
+          <button type="button" class="mq-day-pill" data-quota-day="6" data-short="Sat" data-label="Saturday" data-title="Saturday" aria-label="Saturday" aria-pressed="false" title="Saturday">S</button>
+        </div>
+
+        <div class="mq-actions">
+          <span id="plan" class="plan" hidden></span>
+          <button id="refresh" data-label="Refresh Quota" data-title="Refresh Quota" class="mq-icon-btn" type="button" title="Refresh quota" aria-label="Refresh quota">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+              <polyline points="21 3 21 9 15 9"/>
+            </svg>
+          </button>
+          <button id="quota-settings-btn" class="mq-icon-btn" type="button" data-label="Reserve settings" data-title="Reserve settings" title="Reserve settings" aria-label="Reserve settings" aria-expanded="false" aria-controls="quota-settings-drawer">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="quota-settings-drawer" class="mq-drawer-wrap" aria-hidden="true" inert>
+        <div class="mq-drawer-inner">
+          <div class="mq-drawer-body">
+            <label class="mq-drawer-field">
+              <span class="mq-drawer-label" data-text="Reserve">Reserve</span>
+              <span class="mq-reserve-pair">
+                <input id="quota-reserve" class="mq-range" type="range" min="0" max="30" step="1" value="0" data-label="Reserve percentage" aria-label="Reserve percentage">
+                <span id="quota-reserve-value" class="mq-reserve-readout">0%</span>
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
+
       <p id="quota-message" data-text="Checking quotas…" role="status">Checking quotas…</p>
       <div id="quota-switch" class="provider-switch" role="group" aria-labelledby="quota-heading" hidden>
         <button id="view-gemini" type="button" aria-controls="pools" aria-pressed="false">Gemini</button>
         <button id="view-claude" type="button" aria-controls="pools" aria-pressed="false">Claude &amp; GPT</button>
       </div>
-      <div id="pools"></div>
-      <template id="quota-row">
-        <button type="button" class="pool" aria-pressed="false">
-          <span class="pool-top">
-            <span class="pool-period"></span>
-            <span class="pool-ring" aria-hidden="true">Ring</span>
-            <span class="pool-value"></span>
-          </span>
-          <span class="quota-meter" aria-hidden="true">
-            <span class="track"><span class="fill"></span></span>
-            <span class="quota-guide" hidden></span>
-          </span>
-          <span class="quota-meta" hidden>
-            <span class="reset"></span><span class="quota-pace" hidden></span>
-          </span>
-        </button>
-      </template>
+      <div id="pools" class="mq-cards"></div>
     </section>
   </main>
 
@@ -312,8 +343,8 @@
         <button type="button" data-day="3" data-short="Wed" data-label="Wednesday" data-title="Wednesday" aria-label="Wednesday" aria-pressed="true">W</button>
         <button type="button" data-day="4" data-short="Thu" data-label="Thursday" data-title="Thursday" aria-label="Thursday" aria-pressed="true">T</button>
         <button type="button" data-day="5" data-short="Fri" data-label="Friday" data-title="Friday" aria-label="Friday" aria-pressed="true">F</button>
-        <button type="button" data-day="6" data-short="Sat" data-label="Saturday" data-title="Saturday" aria-label="Saturday" aria-pressed="true">S</button>
-        <button type="button" data-day="0" data-short="Sun" data-label="Sunday" data-title="Sunday" aria-label="Sunday" aria-pressed="true">S</button>
+        <button type="button" data-day="6" data-short="Sat" data-label="Saturday" data-title="Saturday" aria-label="Saturday" aria-pressed="false">S</button>
+        <button type="button" data-day="0" data-short="Sun" data-label="Sunday" data-title="Sunday" aria-label="Sunday" aria-pressed="false">S</button>
       </div>
       <label id="weekly-segment-count" hidden><span data-text="Segments">Segments</span>
         <input type="number" id="pref-weeklyQuotaSegments" min="2" max="20" step="1" value="7">
