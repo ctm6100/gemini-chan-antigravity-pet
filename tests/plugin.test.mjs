@@ -287,6 +287,45 @@ test('sidecar and desktop share layout and quota settings and reject unknown cho
   `);
 });
 
+test('sidebar neoBanana scans isolated appDataDir selected by active conversation lease', t => {
+  runSidecarTest(t, `
+    const { mkdirSync, utimesSync, writeFileSync } = await import('node:fs');
+    const { dirname, join } = await import('node:path');
+    const runtime = process.env.GEMINI_CHAN_DATA_DIR;
+    const activeFile = join(runtime, 'active-conversation.json');
+    const isolatedAppData = join(runtime, 'isolated-host');
+    const now = Date.now();
+    const path = join(isolatedAppData, 'brain', 'nb-isolated-chat', '.system_generated', 'logs', 'transcript.jsonl');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        created_at: new Date(now - 2_000).toISOString(),
+        tool_calls: [{ name: 'generate_image' }]
+      }),
+      JSON.stringify({
+        type: 'GENERIC',
+        status: 'ERROR',
+        created_at: new Date(now - 1_000).toISOString(),
+        content: 'Encountered error in step execution: image failed to generate: transport error (Unavailable, HTTP 503): No capacity available for model gemini-nano-banana-3'
+      })
+    ].join('\\n') + '\\n');
+    const dt = new Date(now - 1_000);
+    utimesSync(path, dt, dt);
+    delete process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR;
+    writeJson(activeFile, {
+      conversationId: 'nb-isolated-chat',
+      appDataDir: isolatedAppData,
+      updatedAt: now,
+      activatedAt: now
+    });
+    const state = routes.get('GET /api/state');
+    const result = state();
+    assert.equal(result.neoBanana?.state, 'server_busy');
+    assert.equal(result.neoBanana?.recentCalls5h, 1);
+  `);
+});
+
 test('sidebar arbitrates query, host config, foreground lease, hook and mtime in order', t => {
   runSidecarTest(t, `
     const { mkdirSync, utimesSync, writeFileSync } = await import('node:fs');
@@ -2167,6 +2206,26 @@ test('sidecar hydrates cached quota, retains fresh readings on transient CLI fai
     assert.notEqual(nextStop.lastStopEvent.id, stopped.lastStopEvent.id);
     await delay(650);
     assert.equal(globalThis.quotaCalls, 7);
+
+    // PostToolUse for generate_image records lastImageEvent without persisting args/results;
+    // subsequent non-image tools preserve it unchanged.
+    const imgHook = hook('PostToolUse', 'chat-img', {
+      toolCall: { name: 'default_api:generate_image', args: { prompt: 'secret prompt text' } },
+      toolResult: { output: 'secret result text' }
+    });
+    assert.equal(imgHook.lastImageEvent.conversationId, 'chat-img');
+    assert.equal(typeof imgHook.lastImageEvent.id, 'string');
+    assert.equal(typeof imgHook.lastImageEvent.at, 'number');
+    assert.doesNotMatch(JSON.stringify(imgHook), /secret prompt text|secret result text/);
+
+    const readHook = hook('PostToolUse', 'chat-img', {
+      toolCall: { name: 'read_file' }
+    });
+    assert.deepEqual(readHook.lastImageEvent, imgHook.lastImageEvent);
+
+    const stopAfterImg = hook('Stop', 'chat-img');
+    assert.equal(stopAfterImg.lastImageEvent.conversationId, 'chat-img');
+    assert.equal(stopAfterImg.lastImageEvent.id, imgHook.lastImageEvent.id);
   `, {
     controlledClock: true,
     beforeImport: `
@@ -5029,6 +5088,7 @@ test('sidebar renders desktop control and update preferences and wires their act
     querySelector: () => panel,
     getElementById: get,
     createElement: tag => node(tag),
+    createElementNS: (_ns, tag) => node(tag),
     addEventListener: visibility.addEventListener.bind(visibility),
     removeEventListener: visibility.removeEventListener.bind(visibility)
   };
@@ -5041,7 +5101,12 @@ test('sidebar renders desktop control and update preferences and wires their act
   let clipboardWorks = true;
   let strandedQuota;
   let failState = false;
+  let stallState = false;
+  let computedBg = '';
   const timeoutCallbacks = new Map();
+  let nextIntervalId = 1;
+  const intervalCallbacks = new Map();
+  let observerCallback;
   const update = {
     version: '1.0.4', releaseUrl: releaseFixture('v1.0.4').html_url,
     command: 'agy plugin install https://github.com/OrangeOrcaDraws/gemini-chan-antigravity-pet'
@@ -5087,6 +5152,7 @@ test('sidebar renders desktop control and update preferences and wires their act
   };
 
   const fetch = async (path, options) => {
+    if (stallState && path.startsWith('/api/state')) return new Promise(() => {});
     if (failState && path.startsWith('/api/state')) throw new Error('Disconnected');
     if (path.startsWith('/assets/')) return new Response(null, { status: 404 });
     if (path === '/api/actions') return Response.json({ actions: [{ id: 'idle', label: 'Idle', group: 'work', frames: [] }], quoteBooks: {} });
@@ -5130,11 +5196,21 @@ test('sidebar renders desktop control and update preferences and wires their act
       copies.push(value);
     } } },
     IntersectionObserverEntry: class { get isVisible() { return true; } },
-    IntersectionObserver: class { observe() {} },
+    IntersectionObserver: class {
+      constructor(cb) { observerCallback = cb; }
+      observe() {}
+    },
     location: { search: '' }, URLSearchParams, URL, Blob, AbortController,
+    getComputedStyle: () => ({ backgroundColor: computedBg }),
     matchMedia: () => ({ ...node(), matches: true }),
     setTimeout(callback, ms) { timeoutCallbacks.set(ms, callback); return ms; },
-    clearTimeout(ms) { timeoutCallbacks.delete(ms); }, setInterval() {}, clearInterval() {}
+    clearTimeout(ms) { timeoutCallbacks.delete(ms); },
+    setInterval(callback, ms) {
+      const id = nextIntervalId++;
+      intervalCallbacks.set(id, { callback, ms });
+      return id;
+    },
+    clearInterval(id) { intervalCallbacks.delete(id); }
   });
   const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
@@ -5252,6 +5328,29 @@ test('sidebar renders desktop control and update preferences and wires their act
     assert.equal(initialRow.hidden, false);
     assert.equal(get('neo-banana-label').textContent, 'Ready');
     assert.equal(get('neo-banana-calls-text').textContent, '×2 (5h)');
+    assert.equal(get('neo-banana-meta-icon').getAttribute('hidden'), '');
+
+    // Surface luminance detection sets data-surface for dark/light hosts without data-theme.
+    computedBg = 'rgb(25, 31, 43)';
+    await get('refresh').click();
+    await flush();
+    assert.equal(initialRow.dataset.surface, 'dark');
+    computedBg = 'rgb(245, 247, 251)';
+    await get('refresh').click();
+    await flush();
+    assert.equal(initialRow.dataset.surface, 'light');
+    // Explicit data-theme takes precedence over computed background.
+    document.documentElement.dataset.theme = 'dark';
+    await get('refresh').click();
+    await flush();
+    assert.equal(initialRow.dataset.surface, 'dark');
+    document.documentElement.dataset.theme = 'light';
+    computedBg = 'rgb(25, 31, 43)';
+    await get('refresh').click();
+    await flush();
+    assert.equal(initialRow.dataset.surface, 'light');
+    delete document.documentElement.dataset.theme;
+    computedBg = '';
 
     const nbToggle = get('pref-showNeoBananaStatus');
     assert.equal(nbToggle.checked, true);
@@ -5285,6 +5384,7 @@ test('sidebar renders desktop control and update preferences and wires their act
     assert.equal(rebuiltRow.hidden, false);
     assert.equal(get('neo-banana-label').textContent, 'Server busy · 503');
     assert.equal(get('neo-banana-calls-text').textContent, '×3 (5h)');
+    assert.equal(get('neo-banana-meta-icon').getAttribute('hidden'), '');
 
     snapshot.neoBanana = { state: 'ready', recentCalls5h: 2, etag: 'nb-ready-2' };
     toggle.checked = true;
@@ -5310,6 +5410,7 @@ test('sidebar renders desktop control and update preferences and wires their act
       toggle.dispatch('change');
       await flush();
       assert.equal(get('neo-banana-label').textContent, 'Quota reached');
+      assert.equal(get('neo-banana-meta-icon').getAttribute('hidden'), null);
 
       failState = true;
       await new Promise(resolve => setTimeout(resolve, 1050));
@@ -5318,8 +5419,107 @@ test('sidebar renders desktop control and update preferences and wires their act
       pollCb();
       await flush();
       assert.equal(get('neo-banana-label').textContent, 'Ready');
+      assert.equal(get('neo-banana-meta-icon').getAttribute('hidden'), '');
     } finally {
       failState = false;
+    }
+
+    // Independent 1s timer advances countdown and expiry even while /api/state is completely stalled.
+    const nbIntervals = () => [...intervalCallbacks.values()].filter(entry => entry.ms === 1000);
+    try {
+      observerCallback([{ isIntersecting: true, intersectionRatio: 1, isVisible: true }]);
+      await flush();
+
+      snapshot.neoBanana = {
+        state: 'quota_reached',
+        quotaScope: 'image_bucket',
+        httpStatus: 429,
+        resetAt: new Date(Date.now() + 300).toISOString(),
+        recentCalls5h: 1,
+        etag: 'nb-quota-stalled'
+      };
+      toggle.checked = false;
+      toggle.dispatch('change');
+      await flush();
+      assert.equal(get('neo-banana-label').textContent, 'Quota reached');
+      assert.equal(get('neo-banana-meta-icon').getAttribute('hidden'), null);
+      assert.equal(nbIntervals().length, 1);
+
+      // Hiding the document clears the timer and restoring resumes it.
+      document.hidden = true;
+      visibility.dispatchEvent(new Event('visibilitychange'));
+      assert.equal(nbIntervals().length, 0);
+      document.hidden = false;
+      visibility.dispatchEvent(new Event('visibilitychange'));
+      assert.equal(nbIntervals().length, 1);
+
+      stallState = true;
+      await new Promise(resolve => setTimeout(resolve, 1050));
+      const [{ callback: tick }] = nbIntervals();
+      tick();
+      assert.equal(get('neo-banana-label').textContent, 'Ready');
+      assert.equal(get('neo-banana-meta-icon').getAttribute('hidden'), '');
+      assert.equal(nbIntervals().length, 0);
+
+      // Turning off showNeoBananaStatus clears any active tick timer.
+      stallState = false;
+      snapshot.neoBanana = {
+        state: 'quota_reached',
+        quotaScope: 'image_bucket',
+        httpStatus: 429,
+        resetAt: new Date(Date.now() + 60_000).toISOString(),
+        recentCalls5h: 1,
+        etag: 'nb-quota-disable'
+      };
+      toggle.checked = true;
+      toggle.dispatch('change');
+      await flush();
+      assert.equal(nbIntervals().length, 1);
+      nbToggle.checked = false;
+      nbToggle.dispatch('change');
+      await flush();
+      assert.equal(nbIntervals().length, 0);
+      nbToggle.checked = true;
+      nbToggle.dispatch('change');
+      await flush();
+      assert.equal(nbIntervals().length, 1);
+
+      // Switching to the Claude tab hides the Gemini section and pauses the 1s timer.
+      get('view-claude').click();
+      assert.equal(nbIntervals().length, 0);
+      get('view-gemini').click();
+      assert.equal(nbIntervals().length, 1);
+
+      // Transient server_busy expires immediately on the next 1s tick without waiting for a 30s bucket.
+      snapshot.neoBanana = {
+        state: 'server_busy',
+        httpStatus: 503,
+        model: 'gemini-nano-banana-3',
+        lastEventAt: new Date(Date.now() - 15 * 60_000 + 200).toISOString(),
+        recentCalls5h: 1,
+        etag: 'nb-busy-exact-ttl'
+      };
+      toggle.checked = false;
+      toggle.dispatch('change');
+      await flush();
+      assert.equal(get('neo-banana-label').textContent, 'Server busy · 503');
+      assert.equal(nbIntervals().length, 1);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const [{ callback: busyTick }] = nbIntervals();
+      busyTick();
+      assert.equal(get('neo-banana-label').textContent, 'Ready');
+      assert.equal(nbIntervals().length, 0);
+
+      snapshot.neoBanana = { state: 'ready', recentCalls5h: 2, etag: 'nb-ready-end' };
+      toggle.checked = false;
+      toggle.dispatch('change');
+      await flush();
+      assert.equal(nbIntervals().length, 0);
+    } finally {
+      stallState = false;
+      document.hidden = false;
+      observerCallback([{ isIntersecting: false, intersectionRatio: 0, isVisible: false }]);
+      await flush();
     }
   });
 

@@ -430,7 +430,7 @@ function buildNeoBananaRow() {
     svg.setAttribute('stroke-linecap', 'round');
     svg.setAttribute('stroke-linejoin', 'round');
     svg.setAttribute('aria-hidden', 'true');
-    svg.hidden = true;
+    svg.setAttribute('hidden', '');
     const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     circle.setAttribute('cx', '8');
     circle.setAttribute('cy', '8');
@@ -504,22 +504,85 @@ function buildQuotaGroups(groups, interactive) {
   $('pools').replaceChildren(...sections);
 }
 
+let neoBananaTimer;
+let neoBananaNeedsTick = false;
+
+function neoBananaRowVisible() {
+  const row = $('neo-banana-row');
+  if (!row || row.hidden) return false;
+  let parent = row.parentElement ?? row.parent;
+  while (parent) {
+    if (parent.hidden) return false;
+    parent = parent.parentElement ?? parent.parent;
+  }
+  return true;
+}
+
+function syncNeoBananaTimer() {
+  const canTick = neoBananaNeedsTick && Boolean(data) && !document.hidden && panelIsVisible() &&
+    neoBananaRowVisible() &&
+    data.display?.showSidecarQuotaCard !== false &&
+    data.display?.showNeoBananaStatus !== false;
+  if (!canTick) {
+    if (neoBananaTimer !== undefined) {
+      clearInterval(neoBananaTimer);
+      neoBananaTimer = undefined;
+    }
+    return;
+  }
+  if (neoBananaTimer === undefined) {
+    neoBananaTimer = setInterval(() => {
+      if (!data || document.hidden || !panelIsVisible() || !neoBananaRowVisible() ||
+          data.display?.showSidecarQuotaCard === false ||
+          data.display?.showNeoBananaStatus === false) {
+        syncNeoBananaTimer();
+        return;
+      }
+      renderNeoBanana(data.neoBanana, true);
+    }, 1000);
+  }
+}
+
+function detectNeoBananaSurface() {
+  const theme = document.documentElement?.dataset?.theme;
+  if (theme === 'dark' || theme === 'light') return theme;
+  const style = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
+  const bg = style?.backgroundColor || '';
+  const match = /^rgba?\(\s*(\d+(?:\.\d+)?)\s*[, ]\s*(\d+(?:\.\d+)?)\s*[, ]\s*(\d+(?:\.\d+)?)(?:\s*[,/]\s*(\d+(?:\.\d+)?))?\s*\)$/i.exec(bg.trim());
+  if (!match) return '';
+  if (match[4] !== undefined && Number(match[4]) === 0) return '';
+  const luma = 0.2126 * Number(match[1]) + 0.7152 * Number(match[2]) + 0.0722 * Number(match[3]);
+  return luma < 140 ? 'dark' : 'light';
+}
+
 function renderNeoBanana(status, visible) {
   const row = $('neo-banana-row');
   if (!row) return;
-  const nowMs = visible ? Date.now() : 0;
-  const isCountdown = visible && status?.state === 'quota_reached' && Boolean(status?.resetAt);
-  const bucket = isCountdown
-    ? Math.floor(nowMs / 1000)
-    : visible && status?.state && status.state !== 'ready'
-      ? Math.floor(nowMs / 30_000)
-      : 0;
-  const key = JSON.stringify([visible, status?.etag ?? '', status?.state ?? 'ready', status?.quotaScope ?? '', status?.resetAt ?? '', status?.recentCalls5h ?? 0, language, bucket]);
-  if (key === neoBananaKey) return;
-  neoBananaKey = key;
-  row.hidden = !visible;
-  if (!visible) return;
+  if (!visible) {
+    if (neoBananaKey !== 'hidden') {
+      neoBananaKey = 'hidden';
+      row.hidden = true;
+    }
+    neoBananaNeedsTick = false;
+    syncNeoBananaTimer();
+    return;
+  }
+  const surface = detectNeoBananaSurface();
+  if (surface) row.dataset.surface = surface;
+  else delete row.dataset.surface;
+  const nowMs = Date.now();
   const info = neoBananaPresentation(status, nowMs, language);
+  neoBananaNeedsTick = info.state !== 'ready';
+  const key = JSON.stringify([
+    true, info.state, info.tone, info.badgeLabel, info.pulse,
+    info.callsText, info.metaKind, info.metaText, info.metaTitle, info.tooltip, language
+  ]);
+  if (key === neoBananaKey) {
+    syncNeoBananaTimer();
+    return;
+  }
+  neoBananaKey = key;
+  row.hidden = false;
   row.dataset.tone = info.tone;
   const calls = $('neo-banana-calls');
   if (calls) calls.hidden = !info.callsText;
@@ -531,7 +594,7 @@ function renderNeoBanana(status, visible) {
     meta.title = info.metaTitle;
   }
   const metaIcon = $('neo-banana-meta-icon');
-  if (metaIcon) metaIcon.hidden = info.metaKind !== 'countdown';
+  if (metaIcon) metaIcon.toggleAttribute('hidden', info.metaKind !== 'countdown');
   const metaLabel = $('neo-banana-meta-text');
   if (metaLabel) metaLabel.textContent = info.metaText;
   const pill = $('neo-banana-pill');
@@ -543,6 +606,7 @@ function renderNeoBanana(status, visible) {
   if (dot) dot.hidden = !info.pulse;
   const badge = $('neo-banana-label');
   if (badge) badge.textContent = info.badgeLabel;
+  syncNeoBananaTimer();
 }
 
 // Browsing a provider is local to this view. Only a meter click changes the desktop ring.
@@ -571,6 +635,11 @@ function renderQuotaView(snapshot) {
   for (const section of sections) {
     section.hidden = single && section.dataset.provider !== visible;
     section.children[0].hidden = single;
+  }
+  if (data && neoBananaRowVisible()) {
+    renderNeoBanana(data.neoBanana, data.display?.showNeoBananaStatus !== false);
+  } else {
+    syncNeoBananaTimer();
   }
 }
 for (const id of quotaProviders) {
@@ -1056,6 +1125,7 @@ function watchPanelVisibility() {
       roleDuet.stop();
       loopBoundary.finish();
     }
+    syncNeoBananaTimer();
     void poll();
   }, tracksVisibility ? { trackVisibility: true, delay: 100 } : {});
   observer.observe(panel);
@@ -1065,6 +1135,7 @@ function watchPanelVisibility() {
       if (document.visibilityState === 'visible' && panelIsVisible()) activateConversation(currentConversationId());
       void poll();
     }
+    syncNeoBananaTimer();
   });
   window.addEventListener('focus', () => {
     if (!document.hasFocus() || !panelIsVisible()) return;

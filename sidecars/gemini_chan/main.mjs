@@ -17,7 +17,7 @@ import { findAppDataDirs, findHostAppDataDir, modelSlug } from '../../scripts/co
 import { createNeoBananaTracker } from '../../scripts/neo-banana.mjs';
 import { createCycleApiValueReader, matchesPoolFamily } from '../../scripts/api-value.mjs';
 import {
-  claimAutoStartAttempt, claimRoutineGreeting, clearAutoStartDismissed, countRunningHookSessions, customQuotesPath, detectHostElementPalette, hookStatePath, quotaRefreshPath, quotaSnapshotPath,
+  claimAutoStartAttempt, claimRoutineGreeting, clearAutoStartDismissed, countRunningHookSessions, customQuotesPath, detectHostElementPalette, hookStatePath, neoBananaStatePath, quotaRefreshPath, quotaSnapshotPath,
   isConversationId, desktopMask, desktopRuntimeDir, desktopToyPath, displayKeys,
   readActiveConversation, readContextSnapshot, readHookState, readParallelDuet, readUnifiedConfig, recordDesktopHost, reportVisibleConversation,
   readJson, readRegularText, setUnifiedConfig, settingsPath, sidecarPosePath, toggleDesktopMask, withFileLock, writeAtomic, writeContextSnapshot, writeJson
@@ -146,7 +146,7 @@ let preferences = {
   petCount: Number.isSafeInteger(saved?.petCount) && saved.petCount >= 0 ? saved.petCount : 0
 };
 const contextSource = createContextSource({ pollMs: 750 });
-const neoBanana = createNeoBananaTracker();
+const neoBanana = createNeoBananaTracker({ statePath: neoBananaStatePath });
 const cycleApiValue = createCycleApiValueReader({
   findBrains: () => {
     const scoped = findHostAppDataDir();
@@ -269,6 +269,7 @@ function paneConversation(data) {
 }
 
 let lastContextActivation;
+const contextAppDataDirs = new WeakMap();
 
 function contextFor(data, hook, now, activate = false) {
   const requestedId = requestedConversation(data);
@@ -284,6 +285,8 @@ function contextFor(data, hook, now, activate = false) {
   const newActivation = activate && (lastContextActivation?.id !== id ||
     lastContextActivation?.activatedAt !== activatedAt);
   const context = contextSource.read(target, activity, { force: newActivation });
+  if (context && typeof target.appDataDir === 'string') contextAppDataDirs.set(context, target.appDataDir);
+  else if (context) contextAppDataDirs.delete(context);
   try {
     const foreground = activate && reportVisibleConversation({
       conversationId: id, explicitEmpty: requestedId === null,
@@ -477,7 +480,7 @@ function snapshot(data, now = Date.now(), announceEvents = true, context) {
     desktopSide: presentation.side,
     quotaSelection: presentation.quotaSelection,
     neoBanana: presentation.showSidecarQuotaCard !== false && presentation.showNeoBananaStatus !== false
-      ? neoBanana.readCurrent(now, conversation, context?.etag)
+      ? neoBanana.readCached(now, conversation, context?.etag, context ? contextAppDataDirs.get(context) : undefined)
       : null,
     quota: {
       available: currentQuota.available,
@@ -721,6 +724,7 @@ app.api('/api/quota/refresh', async data => {
 });
 
 let lastStopId = readJson(hookStatePath)?.lastStopEvent?.id;
+let lastImageEventId = readJson(hookStatePath)?.lastImageEvent?.id;
 
 await app.run();
 if (process.env.GEMINI_CHAN_DISABLE_AUTOSTART !== '1') {
@@ -739,15 +743,27 @@ watchFile(quotaRefreshPath, { interval: 1000, persistent: false }, current => {
 watchFile(hookStatePath, { interval: 500, persistent: false }, () => {
   const stored = readJson(hookStatePath);
   refreshConversations(stored);
+  const imageEvent = stored?.lastImageEvent;
+  if (imageEvent?.id && imageEvent.id !== lastImageEventId) {
+    lastImageEventId = imageEvent.id;
+    if (imageEvent.conversationId) {
+      void neoBanana.refreshConversationAsync(imageEvent.conversationId, Date.now(), imageEvent.appDataDir);
+    }
+  }
   const stopId = stored?.lastStopEvent?.id;
   if (stopId && stopId !== lastStopId) {
     lastStopId = stopId;
     void refreshQuota();
+    if (stored?.lastStopEvent?.conversationId) {
+      void neoBanana.refreshConversationAsync(stored.lastStopEvent.conversationId, Date.now());
+    }
   }
 });
 refreshConversations();
 void refreshQuota();
+void neoBanana.refreshAsync();
 setInterval(refreshQuota, quotaRefreshIntervalMs).unref();
 setInterval(refreshConversations, 5000).unref();
+setInterval(() => void neoBanana.refreshAsync(), 15_000).unref();
 void updates.check();
 setInterval(() => void updates.check(), quotaRefreshIntervalMs).unref();

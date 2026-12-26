@@ -43,6 +43,13 @@ export function resolveEffectiveNeoBananaStatus(status, nowMs = Date.now()) {
     const eventMs = typeof status.lastEventAt === 'string' ? Date.parse(status.lastEventAt) : NaN;
     const ttlMs = status.state === 'server_busy' ? NEO_BANANA_BUSY_TTL_MS : NEO_BANANA_ERROR_TTL_MS;
     if (Number.isFinite(eventMs) && nowMs - eventMs >= ttlMs) {
+      if (status.fallbackQuota && typeof status.fallbackQuota === 'object') {
+        return resolveEffectiveNeoBananaStatus({
+          ...status.fallbackQuota,
+          recentCalls5h,
+          etag: status.etag
+        }, nowMs);
+      }
       return {
         ...status,
         state: 'ready',

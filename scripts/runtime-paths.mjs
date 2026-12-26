@@ -32,6 +32,7 @@ const activeConversationPath = join(runtime, 'active-conversation.json');
 export const desktopSettingsPath = join(runtime, 'desktop-settings.json');
 export const customQuotesPath = join(runtime, 'custom-quotes.json');
 export const quotaSnapshotPath = join(runtime, 'quota-snapshot.json');
+export const neoBananaStatePath = join(runtime, 'neo-banana-state.json');
 export const contextSnapshotPath = join(runtime, 'context-snapshot.json');
 export const quotaRefreshPath = join(runtime, 'quota-refresh.json');
 export const desktopLauncherPath = join(runtime, 'desktop-launcher.json');
@@ -105,12 +106,14 @@ export function updateHookState(conversationId, update, now = Date.now()) {
     const state = update(entries.get(id));
     if (!state) return;
     entries.delete(id);
-    const { lastStopEvent, ...session } = state;
+    const { lastStopEvent, lastImageEvent, ...session } = state;
+    const nextLastImageEvent = lastImageEvent ?? stored?.lastImageEvent;
     const recent = [[id, session], ...entries]
       .sort(([, a], [, b]) => Number(Boolean(leasedWork(b, now))) - Number(Boolean(leasedWork(a, now))))
       .slice(0, sessionLimit);
     writeJson(hookStatePath, {
       lastStopEvent: lastStopEvent ?? stored?.lastStopEvent,
+      ...(nextLastImageEvent && { lastImageEvent: nextLastImageEvent }),
       latestConversationId: id || recent.find(([key]) => key)?.[0] || null,
       sessions: Object.fromEntries(recent)
     });
