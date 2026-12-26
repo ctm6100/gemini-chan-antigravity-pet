@@ -982,7 +982,7 @@ h1 span { color: var(--accent); }
 .provider-switch button:hover { color: var(--ink); }
 #api-switch { grid-template-columns: .75fr 1fr 1.35fr; }
 #character-switch { margin: 3px 0 6px; }
-#view-claude, #api-claude, #character-claude { --brand: #e58255; }
+#api-claude, #character-claude { --brand: #e58255; }
 .provider-switch button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--brand, var(--accent)) 18%, var(--surface));
   color: var(--ink);
@@ -1630,7 +1630,7 @@ h1 span { color: var(--accent); }
     .mq-seg-thumb, .mq-seg-btn, .mq-day-pill, .mq-icon-btn, .mq-drawer-wrap, .mq-card,
     .mq-mini-used, .mq-mini-fill, .mq-mini-seam, .mq-hero-btn, .mq-track-outer,
     .mq-track-used, .mq-track-remain, .mq-track-seam, .mq-now-marker, .mq-reset-tick,
-    .quota-card [data-tip]::after
+    .quota-card [data-tip]::after, .api-value-chevron
   ) { transition: none; }
 }
 @media (max-width: 240px) {
@@ -1745,6 +1745,36 @@ h1 span { color: var(--accent); }
   min-height: 24px;
   gap: 6px;
   flex-wrap: wrap;
+}
+.api-value-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.api-value-toggle:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.api-value-chevron {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid var(--gc-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.2s ease;
+}
+.api-value-toggle[aria-expanded="true"] .api-value-chevron {
+  transform: rotate(45deg);
 }
 .api-value-badge {
   display: inline-flex;
@@ -1865,5 +1895,4 @@ h1 span { color: var(--accent); }
   .context-card, .api-value-card, .quota-card { margin-top: 6px; padding-block: 6px; }
   .context-details, .api-value-details { margin-top: 4px; padding-top: 3px; }
   .quota-group { margin-top: 4px; }
-  #quota-switch[hidden] + #pools .quota-group + .quota-group { margin-top: 5px; padding-top: 4px; }
 }

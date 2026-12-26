@@ -104,56 +104,61 @@
 
     <section id="api-value-card" class="api-value-card surface" aria-labelledby="api-value-heading">
       <header class="api-value-header">
-        <h2 id="api-value-heading" data-text="API-equivalent value">API-equivalent value</h2>
+        <button type="button" id="api-value-toggle" class="api-value-toggle" aria-expanded="false" aria-controls="api-value-body">
+          <span class="api-value-chevron" aria-hidden="true"></span>
+          <h2 id="api-value-heading" data-text="API-equivalent value">API-equivalent value</h2>
+        </button>
         <button type="button" id="api-value-cycle-badge" class="model-badge api-value-badge" hidden></button>
       </header>
-      <div id="api-switch" class="provider-switch" role="group" aria-labelledby="api-value-heading">
-        <button id="api-auto" type="button" data-text="Auto" aria-pressed="true">Auto</button>
-        <button id="api-gemini" type="button" aria-pressed="false">Gemini</button>
-        <button id="api-claude" type="button" aria-pressed="false">Claude/GPT</button>
-      </div>
-      <div class="api-value-tiles">
-        <div class="api-value-tile" data-tone="session">
-          <span class="api-value-tile-label" data-text="This conversation">This conversation</span>
-          <strong id="api-value-cost" class="api-value-amount">—</strong>
-          <div class="api-value-efficiency">
-            <span id="api-value-cache-hits" class="api-value-hits"></span>
-            <span id="api-value-cache-summary" class="api-value-saved">—</span>
+      <div id="api-value-body" class="api-value-body" hidden>
+        <div id="api-switch" class="provider-switch" role="group" aria-labelledby="api-value-heading">
+          <button id="api-auto" type="button" data-text="Auto" aria-pressed="true">Auto</button>
+          <button id="api-gemini" type="button" aria-pressed="false">Gemini</button>
+          <button id="api-claude" type="button" aria-pressed="false">Claude/GPT</button>
+        </div>
+        <div class="api-value-tiles">
+          <div class="api-value-tile" data-tone="session">
+            <span class="api-value-tile-label" data-text="This conversation">This conversation</span>
+            <strong id="api-value-cost" class="api-value-amount">—</strong>
+            <div class="api-value-efficiency">
+              <span id="api-value-cache-hits" class="api-value-hits"></span>
+              <span id="api-value-cache-summary" class="api-value-saved">—</span>
+            </div>
+          </div>
+          <div id="api-value-cycle-tile" class="api-value-tile" data-tone="cycle">
+            <span class="api-value-tile-label" data-text="Current cycle">Current cycle</span>
+            <strong id="api-value-cycle-cost" class="api-value-amount">—</strong>
+            <div class="api-value-efficiency">
+              <span id="api-value-cycle-cache-hits" class="api-value-hits"></span>
+              <span id="api-value-cycle-cache-summary" class="api-value-saved">—</span>
+            </div>
           </div>
         </div>
-        <div id="api-value-cycle-tile" class="api-value-tile" data-tone="cycle">
-          <span class="api-value-tile-label" data-text="Current cycle">Current cycle</span>
-          <strong id="api-value-cycle-cost" class="api-value-amount">—</strong>
-          <div class="api-value-efficiency">
-            <span id="api-value-cycle-cache-hits" class="api-value-hits"></span>
-            <span id="api-value-cycle-cache-summary" class="api-value-saved">—</span>
-          </div>
-        </div>
-      </div>
-      <details class="api-value-details">
-        <summary data-text="Details">Details</summary>
-        <p id="api-value-scope" data-text="Conversation total · API list-price estimate">Conversation total · API list-price estimate</p>
-        <p id="api-value-limits" data-text="Uses recorded tokens. Fees such as cache storage are excluded.">Uses recorded tokens. Fees such as cache storage are excluded.</p>
-        <dl class="api-value-metrics">
-          <dt data-text="Uncached input">Uncached input</dt><dd id="api-value-input">—</dd>
-          <dt data-text="Cache hits">Cache hits</dt><dd id="api-value-cache">—</dd>
-          <dt id="api-value-write-label" data-text="Cache writes" hidden>Cache writes</dt><dd id="api-value-writes" hidden>—</dd>
-          <dt data-text="Output tokens">Output tokens</dt><dd id="api-value-output">—</dd>
-          <dt data-text="Total tokens">Total tokens</dt><dd id="api-value-total">—</dd>
-          <dt data-text="Estimated cache read value">Estimated cache read value</dt><dd id="api-value-read-cost">—</dd>
-          <dt data-text="With reads at full input price">With reads at full input price</dt><dd id="api-value-full-price">—</dd>
-        </dl>
-        <div id="api-value-cycle-section" hidden>
-          <p id="api-value-cycle-scope"></p>
-          <dl class="api-value-metrics api-value-cycle-metrics">
-            <dt data-text="Cache saved">Cache saved</dt><dd id="api-value-cycle-saved">—</dd>
-            <dt data-text="Cache hits">Cache hits</dt><dd id="api-value-cycle-cache">—</dd>
-            <dt data-text="Total tokens">Total tokens</dt><dd id="api-value-cycle-total">—</dd>
-            <dt data-text="With reads at full input price">With reads at full input price</dt><dd id="api-value-cycle-full-price">—</dd>
+        <details class="api-value-details">
+          <summary data-text="Details">Details</summary>
+          <p id="api-value-scope" data-text="Conversation total · API list-price estimate">Conversation total · API list-price estimate</p>
+          <p id="api-value-limits" data-text="Uses recorded tokens. Fees such as cache storage are excluded.">Uses recorded tokens. Fees such as cache storage are excluded.</p>
+          <dl class="api-value-metrics">
+            <dt data-text="Uncached input">Uncached input</dt><dd id="api-value-input">—</dd>
+            <dt data-text="Cache hits">Cache hits</dt><dd id="api-value-cache">—</dd>
+            <dt id="api-value-write-label" data-text="Cache writes" hidden>Cache writes</dt><dd id="api-value-writes" hidden>—</dd>
+            <dt data-text="Output tokens">Output tokens</dt><dd id="api-value-output">—</dd>
+            <dt data-text="Total tokens">Total tokens</dt><dd id="api-value-total">—</dd>
+            <dt data-text="Estimated cache read value">Estimated cache read value</dt><dd id="api-value-read-cost">—</dd>
+            <dt data-text="With reads at full input price">With reads at full input price</dt><dd id="api-value-full-price">—</dd>
           </dl>
-        </div>
-      </details>
-      <p id="api-value-note" hidden></p>
+          <div id="api-value-cycle-section" hidden>
+            <p id="api-value-cycle-scope"></p>
+            <dl class="api-value-metrics api-value-cycle-metrics">
+              <dt data-text="Cache saved">Cache saved</dt><dd id="api-value-cycle-saved">—</dd>
+              <dt data-text="Cache hits">Cache hits</dt><dd id="api-value-cycle-cache">—</dd>
+              <dt data-text="Total tokens">Total tokens</dt><dd id="api-value-cycle-total">—</dd>
+              <dt data-text="With reads at full input price">With reads at full input price</dt><dd id="api-value-cycle-full-price">—</dd>
+            </dl>
+          </div>
+        </details>
+        <p id="api-value-note" hidden></p>
+      </div>
     </section>
 
     <section id="quota-card" class="quota-card surface" aria-labelledby="quota-heading">
@@ -207,10 +212,6 @@
       </div>
 
       <p id="quota-message" data-text="Checking quotas…" role="status">Checking quotas…</p>
-      <div id="quota-switch" class="provider-switch" role="group" aria-labelledby="quota-heading" hidden>
-        <button id="view-gemini" type="button" aria-controls="pools" aria-pressed="false">Gemini</button>
-        <button id="view-claude" type="button" aria-controls="pools" aria-pressed="false">Claude &amp; GPT</button>
-      </div>
       <div id="pools" class="mq-cards"></div>
     </section>
   </main>

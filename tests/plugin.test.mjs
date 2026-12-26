@@ -5293,37 +5293,45 @@ test('sidebar renders desktop control and update preferences and wires their act
       await get(button).click();
       assert.deepEqual(presentations.at(-1), { key, value });
     }
+    assert.match(html, /<button[^>]*id="api-value-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="api-value-body"/);
+    assert.match(html, /<div id="api-value-body"[^>]*\bhidden\b/);
+    const apiToggle = get('api-value-toggle');
+    const apiBody = get('api-value-body');
+    apiBody.hidden = true;
+    apiToggle.setAttribute('aria-expanded', 'false');
+    await apiToggle.click();
+    assert.equal(apiBody.hidden, false);
+    assert.equal(apiToggle.getAttribute('aria-expanded'), 'true');
     const cycleButton = get('api-value-cycle-badge');
     assert.equal(cycleButton.textContent, 'Gemini · Weekly');
     for (const value of ['5h', 'weekly']) {
       await cycleButton.click();
       assert.deepEqual(presentations.at(-1), { key: 'apiPeriod', value });
       assert.equal(cycleButton.textContent, value === '5h' ? 'Gemini · 5h' : 'Gemini · Weekly');
+      assert.equal(apiBody.hidden, false);
     }
+    await apiToggle.click();
+    assert.equal(apiBody.hidden, true);
+    assert.equal(apiToggle.getAttribute('aria-expanded'), 'false');
     assert.equal(get('api-value-cache-summary').textContent, 'Saved $8.56');
     assert.equal(get('api-value-cache-hits').textContent, '3.0M cache hit');
     assert.equal(get('api-value-cycle-cache-summary').textContent, 'Saved $132.42');
     assert.equal(get('api-value-cycle-cache-hits').textContent, '54.0M cache hit');
     const visibility = () => get('pools').children.map(section => !section.hidden);
-    assert.deepEqual(visibility(), [true, false]);
-    get('view-claude').click();
-    assert.deepEqual(visibility(), [false, true]);
-    await get('refresh').click();
-    await flush();
-    assert.deepEqual(visibility(), [false, true]);
+    assert.deepEqual(visibility(), [true, true]);
+    assert.doesNotMatch(html, /quota-switch|view-gemini|view-claude/);
     for (const model of ['claude-opus', 'gpt-oss', 'gemini-4-neon']) {
-      get('view-gemini').click();
       snapshot.context.model = model;
       snapshot.apiCycleId = model.startsWith('gemini') ? 'gemini:weekly' : 'claude:weekly';
       await get('refresh').click();
       await flush();
-      assert.deepEqual(visibility(), model.startsWith('gemini') ? [true, false] : [false, true]);
+      assert.deepEqual(visibility(), [true, true]);
     }
     snapshot.context.model = '';
     snapshot.apiCycleId = 'claude:weekly';
     await get('refresh').click();
     await flush();
-    assert.deepEqual(visibility(), [false, true]);
+    assert.deepEqual(visibility(), [true, true]);
     snapshot.context.model = 'gemini-4-neon';
     snapshot.apiCycleId = 'gemini:weekly';
     await get('refresh').click();
@@ -5333,8 +5341,7 @@ test('sidebar renders desktop control and update preferences and wires their act
       all.checked = checked;
       all.dispatch('change');
       await flush();
-      assert.equal(get('quota-switch').hidden, checked);
-      assert.deepEqual(visibility(), [true, checked]);
+      assert.deepEqual(visibility(), [true, true]);
     }
     assert.deepEqual(selections, []);
   });
@@ -5564,10 +5571,9 @@ test('sidebar renders desktop control and update preferences and wires their act
       await flush();
       assert.equal(nbIntervals().length, 1);
 
-      // Switching to the Claude tab hides the Gemini section and pauses the 1s timer.
-      get('view-claude').click();
-      assert.equal(nbIntervals().length, 0);
-      get('view-gemini').click();
+      // Both quota cards remain visible without provider tabs, so the 1s timer stays active.
+      assert.equal(get('pools').children[0].hidden, false);
+      assert.equal(get('pools').children[1].hidden, false);
       assert.equal(nbIntervals().length, 1);
 
       // Transient server_busy expires immediately on the next 1s tick without waiting for a 30s bucket.

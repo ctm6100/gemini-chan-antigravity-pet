@@ -939,44 +939,12 @@ function renderNeoBanana(status, visible) {
   syncNeoBananaTimer();
 }
 
-// Browsing a provider is local to this view. Only a meter click changes the desktop ring.
-let quotaPreview;
 const quotaProviders = ['gemini', 'claude'];
 const switches = { character: 'characterMode', api: 'apiProvider' };
 for (const [prefix, key] of Object.entries(switches)) {
   for (const value of ['auto', ...quotaProviders]) {
     $(prefix + '-' + value).addEventListener('click', () => update('/api/presentation', { key, value }));
   }
-}
-function activeProvider(snapshot) {
-  return snapshot && 'activeProvider' in snapshot ? snapshot.activeProvider : snapshot?.apiCycleId?.split(':')[0];
-}
-function renderQuotaView(snapshot) {
-  const sections = Array.from($('pools').children);
-  const single = !snapshot.display?.showAllModelQuotas &&
-    quotaProviders.every(id => sections.some(section => section.dataset.provider === id));
-  const model = activeProvider(snapshot) || snapshot.context?.model || snapshot.context?.modelLabel || '';
-  const current = /^(claude|gpt)/i.test(model) ? 'claude'
-    : /^(gemini|orchestrator)/i.test(model) ? 'gemini'
-    : snapshot.quotaSelection?.startsWith('claude:') ? 'claude' : 'gemini';
-  const visible = quotaPreview ?? current;
-  $('quota-switch').hidden = !single;
-  for (const id of quotaProviders) $('view-' + id).setAttribute('aria-pressed', String(id === visible));
-  for (const section of sections) {
-    section.hidden = single && section.dataset.provider !== visible;
-  }
-  if (data && neoBananaRowVisible()) {
-    renderNeoBanana(data.neoBanana, data.display?.showNeoBananaStatus !== false);
-  } else {
-    syncNeoBananaTimer();
-  }
-}
-for (const id of quotaProviders) {
-  $('view-' + id).addEventListener('click', () => {
-    if (!data) return;
-    quotaPreview = id;
-    renderQuotaView(data);
-  });
 }
 
 function updateQuota(quota, selection, interactive) {
@@ -1292,13 +1260,7 @@ function render(snapshot) {
   setText('desktop-notice', desktopHint ? label(desktopHint) : '');
   $('desktop-setup').hidden = !snapshot.desktopPet?.setupCommand;
   if ($('desktop-setup').hidden) $('desktop-command').hidden = true;
-  if (previous?.conversationId !== snapshot.conversationId ||
-      activeProvider(previous) !== activeProvider(snapshot) ||
-      previous?.context?.model !== snapshot.context?.model ||
-      previous?.context?.modelLabel !== snapshot.context?.modelLabel ||
-      snapshot.display?.showAllModelQuotas) quotaPreview = undefined;
   updateQuota(quota, snapshot.quotaSelection, snapshot.display?.showSidecarDesktopControls !== false);
-  renderQuotaView(snapshot);
   renderNeoBanana(snapshot.neoBanana, snapshot.display?.showNeoBananaStatus !== false);
 }
 
@@ -1450,6 +1412,14 @@ function renderSettings(config) {
   for (const id of ['toy-feather', 'toy-yarn']) $(id).disabled = !config.showPet;
 }
 
+const apiValueToggle = $('api-value-toggle');
+const apiValueBody = $('api-value-body');
+if (apiValueToggle && apiValueBody) {
+  apiValueToggle.addEventListener('click', () => {
+    apiValueBody.hidden = !apiValueBody.hidden;
+    apiValueToggle.setAttribute('aria-expanded', String(!apiValueBody.hidden));
+  });
+}
 const cycleButton = $('api-value-cycle-badge');
 cycleButton.addEventListener('click', () => {
   if (!data) return;
